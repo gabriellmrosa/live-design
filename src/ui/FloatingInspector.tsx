@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import {
   applyCopyChange,
+  applyRemoveChange,
   applyStyleChange,
   applyTokenChange,
   revertAllChanges,
@@ -283,6 +284,44 @@ export function FloatingInspector() {
     window.addEventListener('pointerup', onUp);
   };
 
+  const handleRemoveElement = useCallback(() => {
+    if (!selectedEl || selectedEl === document.body || selectedEl === document.documentElement) {
+      return;
+    }
+    const next = applyRemoveChange(changesRef.current, selectedEl);
+    changesRef.current = next;
+    setChanges(next);
+    setSelectedEl(null);
+    setSnapshot(null);
+    overlayRef.current?.setSelected(null);
+    overlayRef.current?.refresh();
+  }, [selectedEl]);
+
+  // Atalho Delete / Backspace remove o elemento selecionado quando o foco não está em campo de texto.
+  useEffect(() => {
+    if (panelMode !== 'open' || publishOpen || !selectedEl) return;
+
+    const onDeleteKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Delete' && e.key !== 'Backspace') return;
+      if (inlineEditingRef.current || isOwnElement(e.target)) return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      e.preventDefault();
+      e.stopPropagation();
+      handleRemoveElement();
+    };
+
+    document.addEventListener('keydown', onDeleteKey, true);
+    return () => document.removeEventListener('keydown', onDeleteKey, true);
+  }, [panelMode, publishOpen, selectedEl, handleRemoveElement]);
+
   // Handlers de edição: mutam o DOM sincronamente ANTES de reler o snapshot para a UI refletir na hora.
   const handleStyleChange = useCallback(
     (property: string, value: string) => {
@@ -463,6 +502,7 @@ export function FloatingInspector() {
               selectedEl={selectedEl}
               snapshot={snapshot}
               onSelectElement={selectElement}
+              onRemoveElement={handleRemoveElement}
               onStyleChange={handleStyleChange}
               onCopyChange={handleCopyChange}
             />

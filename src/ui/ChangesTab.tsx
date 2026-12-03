@@ -78,6 +78,30 @@ export function ChangesTab({
           );
         }
 
+        if (item.kind === 'remove') {
+          return (
+            <div key={item.id} className="ld-change-row">
+              <div className="ld-change-meta">
+                <span className="ld-change-target" title={item.context.selector}>
+                  remove · {item.context.selector}
+                </span>
+                <span className="ld-change-diff" style={{ color: 'var(--danger-fg)' }}>
+                  Remove element
+                </span>
+              </div>
+              <button
+                type="button"
+                className="ld-icon-btn is-quiet"
+                aria-label="Restore removed element"
+                title="Undo remove"
+                onClick={() => onRevert(item.id)}
+              >
+                <Undo2 size={13} />
+              </button>
+            </div>
+          );
+        }
+
         return (
           <div key={item.id} className="ld-change-row">
             <div

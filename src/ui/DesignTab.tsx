@@ -7,6 +7,7 @@ import {
   AlignLeft,
   AlignRight,
   MousePointer2,
+  Trash2,
 } from 'lucide-react';
 import {
   getBreadcrumbChain,
@@ -36,12 +37,14 @@ export function DesignTab({
   selectedEl,
   snapshot,
   onSelectElement,
+  onRemoveElement,
   onStyleChange,
   onCopyChange,
 }: {
   selectedEl: HTMLElement | null;
   snapshot: ComputedSnapshot | null;
   onSelectElement: (el: HTMLElement) => void;
+  onRemoveElement: () => void;
   onStyleChange: (property: string, value: string) => void;
   onCopyChange: (nextText: string, isHtml?: boolean) => void;
 }) {
@@ -73,24 +76,37 @@ export function DesignTab({
 
   return (
     <div>
-      {/* Breadcrumbs para subir pro pai sem esforço */}
+      {/* Breadcrumbs + ação discreta de remover elemento */}
       <div className="ld-breadcrumbs" aria-label="Element hierarchy">
-        {breadcrumbs.map((node, idx) => {
-          const isCurrent = node === selectedEl;
-          return (
-            <React.Fragment key={`${getShortLabel(node)}-${idx}`}>
-              {idx > 0 && <span className="ld-crumb-sep">›</span>}
-              <button
-                type="button"
-                className={`ld-crumb${isCurrent ? ' is-current' : ''}`}
-                title={getShortLabel(node)}
-                onClick={() => onSelectElement(node)}
-              >
-                {getShortLabel(node)}
-              </button>
-            </React.Fragment>
-          );
-        })}
+        <div className="ld-breadcrumbs-trail">
+          {breadcrumbs.map((node, idx) => {
+            const isCurrent = node === selectedEl;
+            return (
+              <React.Fragment key={`${getShortLabel(node)}-${idx}`}>
+                {idx > 0 && <span className="ld-crumb-sep">›</span>}
+                <button
+                  type="button"
+                  className={`ld-crumb${isCurrent ? ' is-current' : ''}`}
+                  title={getShortLabel(node)}
+                  onClick={() => onSelectElement(node)}
+                >
+                  {getShortLabel(node)}
+                </button>
+              </React.Fragment>
+            );
+          })}
+        </div>
+        {selectedEl !== document.body && selectedEl !== document.documentElement && (
+          <button
+            type="button"
+            className="ld-icon-btn is-quiet is-danger"
+            aria-label="Remove element"
+            title="Remove element (Delete)"
+            onClick={onRemoveElement}
+          >
+            <Trash2 size={13} />
+          </button>
+        )}
       </div>
 
       {/* Copy */}

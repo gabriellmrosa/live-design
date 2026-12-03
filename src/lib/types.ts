@@ -53,7 +53,7 @@ export interface RootToken {
   hexColor: string | null;
 }
 
-export type ChangeKind = 'style' | 'copy' | 'token';
+export type ChangeKind = 'style' | 'copy' | 'token' | 'remove';
 
 export interface StyleChangeRecord {
   id: string;
@@ -94,4 +94,19 @@ export interface TokenChangeRecord {
   timestamp: number;
 }
 
-export type ChangeRecord = StyleChangeRecord | CopyChangeRecord | TokenChangeRecord;
+export interface RemoveChangeRecord {
+  id: string;
+  kind: 'remove';
+  pageUrl: string;
+  element: HTMLElement;
+  context: ElementContext;
+  beforeDisplay: string;
+  beforeDisplayPriority: string;
+  timestamp: number;
+}
+
+export type ChangeRecord =
+  | StyleChangeRecord
+  | CopyChangeRecord
+  | TokenChangeRecord
+  | RemoveChangeRecord;

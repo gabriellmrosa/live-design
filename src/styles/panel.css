@@ -136,6 +136,10 @@
   color: var(--foreground);
 }
 
+.ld-icon-btn.is-danger:hover {
+  color: var(--danger-fg);
+}
+
 .ld-icon-btn.is-active {
   background: var(--surface-active);
   color: var(--foreground);
@@ -275,11 +279,20 @@
 .ld-breadcrumbs {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 2px;
+  justify-content: space-between;
+  gap: var(--space-1);
   padding: var(--space-2) var(--space-3);
   border-bottom: 1px solid var(--sidebar-border);
   background: var(--sidebar-bg);
+}
+
+.ld-breadcrumbs-trail {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
 }
 
 .ld-crumb {

@@ -10,6 +10,7 @@ import {
 import type {
   ChangeRecord,
   CopyChangeRecord,
+  RemoveChangeRecord,
   StyleChangeRecord,
   TokenChangeRecord,
 } from './types';
@@ -199,6 +200,46 @@ export function applyTokenChange(
   return [...changes, record];
 }
 
+/**
+ * Oculta o elemento no DOM real (display: none !important) para manter Undo/Reset 100% fiel,
+ * mas registra como remoção semântica para o Publish pedir à IA remover do código-fonte.
+ */
+export function applyRemoveChange(
+  changes: ChangeRecord[],
+  el: HTMLElement,
+): ChangeRecord[] {
+  if (el === document.body || el === document.documentElement) return changes;
+
+  const elId = getElementSessionId(el);
+  const recordId = `remove:${elId}`;
+  const existing = changes.find((c): c is RemoveChangeRecord => c.id === recordId);
+
+  const beforeDisplay = existing?.beforeDisplay ?? el.style.getPropertyValue('display');
+  const beforeDisplayPriority =
+    existing?.beforeDisplayPriority ?? el.style.getPropertyPriority('display');
+
+  // Extrai contexto ANTES de ocultar para preservar dimensões e seletor reais.
+  const context = existing?.context ?? extractElementContext(el);
+
+  el.style.setProperty('display', 'none', 'important');
+
+  const record: RemoveChangeRecord = {
+    id: recordId,
+    kind: 'remove',
+    pageUrl: existing?.pageUrl ?? getCleanPageUrl(),
+    element: el,
+    context,
+    beforeDisplay,
+    beforeDisplayPriority,
+    timestamp: Date.now(),
+  };
+
+  if (existing) {
+    return changes.map((c) => (c.id === recordId ? record : c));
+  }
+  return [...changes, record];
+}
+
 function resolveElementForRevert(
   element: HTMLElement,
   selector: string,
@@ -233,6 +274,15 @@ export function revertChange(changes: ChangeRecord[], id: string): ChangeRecord[
     const el = resolveElementForRevert(target.element, target.context.selector, target.pageUrl);
     if (el) {
       setElementHtml(el, target.beforeHtml);
+    }
+  } else if (target.kind === 'remove') {
+    const el = resolveElementForRevert(target.element, target.context.selector, target.pageUrl);
+    if (el) {
+      if (target.beforeDisplay) {
+        el.style.setProperty('display', target.beforeDisplay, target.beforeDisplayPriority);
+      } else {
+        el.style.removeProperty('display');
+      }
     }
   } else if (target.kind === 'token') {
     const root = document.documentElement;

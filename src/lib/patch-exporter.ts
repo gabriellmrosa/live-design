@@ -2,6 +2,7 @@ import { getCleanPageUrl } from './dom-utils';
 import type {
   ChangeRecord,
   CopyChangeRecord,
+  RemoveChangeRecord,
   StyleChangeRecord,
   TokenChangeRecord,
 } from './types';
@@ -42,6 +43,7 @@ export function buildPublishPayload(
   const tokenChanges = changes.filter((c): c is TokenChangeRecord => c.kind === 'token');
   const styleChanges = changes.filter((c): c is StyleChangeRecord => c.kind === 'style');
   const copyChanges = changes.filter((c): c is CopyChangeRecord => c.kind === 'copy');
+  const removeChanges = changes.filter((c): c is RemoveChangeRecord => c.kind === 'remove');
 
   if (format === 'json') {
     return JSON.stringify(
@@ -58,7 +60,7 @@ export function buildPublishPayload(
           before: t.before,
           after: t.after,
         })),
-        elements: groupElementChanges(styleChanges, copyChanges).map((g) => ({
+        elements: groupElementChanges(styleChanges, copyChanges, removeChanges).map((g) => ({
           page: g.pageUrl,
           selector: g.selector,
           tag: g.tag,
@@ -66,18 +68,22 @@ export function buildPublishPayload(
           classes: g.classes,
           ancestors: g.ancestors,
           textPreview: g.textPreview,
-          styles: g.styles.map((s) => ({
-            property: s.property,
-            before: s.beforeComputed,
-            after: s.after,
-          })),
-          copy: g.copy
-            ? {
-                isHtml: Boolean(g.copy.isHtml),
-                before: g.copy.before,
-                after: g.copy.after,
-              }
-            : undefined,
+          ...(g.removed
+            ? { removed: true }
+            : {
+                styles: g.styles.map((s) => ({
+                  property: s.property,
+                  before: s.beforeComputed,
+                  after: s.after,
+                })),
+                copy: g.copy
+                  ? {
+                      isHtml: Boolean(g.copy.isHtml),
+                      before: g.copy.before,
+                      after: g.copy.after,
+                    }
+                  : undefined,
+              }),
         })),
       },
       null,
@@ -109,7 +115,7 @@ export function buildPublishPayload(
     lines.push(fence, '');
   }
 
-  const grouped = groupElementChanges(styleChanges, copyChanges);
+  const grouped = groupElementChanges(styleChanges, copyChanges, removeChanges);
   if (grouped.length > 0) {
     lines.push('## Element Adjustments', '');
     grouped.forEach((group, idx) => {
@@ -126,22 +132,26 @@ export function buildPublishPayload(
         lines.push(`- **Text context:** "${group.textPreview}"`);
       }
 
-      if (group.styles.length > 0) {
-        const styleDiff = group.styles
-          .flatMap((s) => [`- ${s.property}: ${s.beforeComputed};`, `+ ${s.property}: ${s.after};`])
-          .join('\n');
-        const fence = makeSafeFence(styleDiff);
-        lines.push('', `${fence}diff`);
-        lines.push(styleDiff);
-        lines.push(fence);
-      }
+      if (group.removed) {
+        lines.push('', '- **Action:** Remove this element from the codebase (do not leave it hidden with `display: none`).');
+      } else {
+        if (group.styles.length > 0) {
+          const styleDiff = group.styles
+            .flatMap((s) => [`- ${s.property}: ${s.beforeComputed};`, `+ ${s.property}: ${s.after};`])
+            .join('\n');
+          const fence = makeSafeFence(styleDiff);
+          lines.push('', `${fence}diff`);
+          lines.push(styleDiff);
+          lines.push(fence);
+        }
 
-      if (group.copy) {
-        const copyDiff = formatDiffLines(group.copy.before, group.copy.after).join('\n');
-        const fence = makeSafeFence(copyDiff);
-        lines.push('', group.copy.isHtml ? '**Copy (HTML):**' : '**Copy:**', `${fence}diff`);
-        lines.push(copyDiff);
-        lines.push(fence);
+        if (group.copy) {
+          const copyDiff = formatDiffLines(group.copy.before, group.copy.after).join('\n');
+          const fence = makeSafeFence(copyDiff);
+          lines.push('', group.copy.isHtml ? '**Copy (HTML):**' : '**Copy:**', `${fence}diff`);
+          lines.push(copyDiff);
+          lines.push(fence);
+        }
       }
 
       lines.push('');
@@ -161,11 +171,13 @@ interface GroupedElement {
   textPreview: string;
   styles: StyleChangeRecord[];
   copy: CopyChangeRecord | null;
+  removed: boolean;
 }
 
 function groupElementChanges(
   styles: StyleChangeRecord[],
   copies: CopyChangeRecord[],
+  removes: RemoveChangeRecord[],
 ): GroupedElement[] {
   const map = new Map<HTMLElement, GroupedElement>();
 
@@ -182,6 +194,7 @@ function groupElementChanges(
         textPreview: ctx.textPreview,
         styles: [],
         copy: null,
+        removed: false,
       };
       map.set(el, group);
     }
@@ -193,6 +206,9 @@ function groupElementChanges(
   }
   for (const c of copies) {
     ensure(c.element, c.pageUrl, c.context).copy = c;
+  }
+  for (const r of removes) {
+    ensure(r.element, r.pageUrl, r.context).removed = true;
   }
 
   return Array.from(map.values());
