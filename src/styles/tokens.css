@@ -1,0 +1,94 @@
+/* =====================================================
+   DESIGN TOKENS — Default Dark (Figma-inspired)
+   Copiado e alinhado com as definições do Mock Studio.
+   Escopado em :host para isolamento total no Shadow DOM.
+   ===================================================== */
+:host {
+  all: initial;
+  font-family: "Helvetica Neue", Helvetica, Arial, -apple-system, BlinkMacSystemFont, sans-serif;
+  color-scheme: dark;
+
+  /* Primitivas neutras (darkest 000 -> lightest 980) */
+  --black-true: #000000;
+  --white-true: #ffffff;
+  --black-000: #121212;
+  --black-100: #1c1c1e;
+  --black-200: #262629;
+  --black-300: #262629;
+  --black-400: #303034;
+  --black-500: #3e3e44;
+  --black-600: #6b6b74;
+  --black-700: #9b9ba4;
+  --black-800: #d4d4da;
+  --black-900: #f4f4f6;
+  --black-980: #f4f4f6;
+  --black-border-subtle: #2c2c30;
+  --black-danger: #ff6b6b;
+
+  /* Semânticos */
+  --background: var(--black-000);
+  --foreground: var(--black-980);
+  --sidebar-bg: var(--black-100);
+  --sidebar-border: var(--black-border-subtle);
+  --sidebar-muted: var(--black-700);
+  --sidebar-label: var(--black-800);
+  --sidebar-value: var(--black-900);
+
+  --surface-subtle: var(--black-300);
+  --surface-hover: var(--black-400);
+  --surface-active: var(--black-500);
+  --segmented-track: var(--surface-subtle);
+  --switch-track-off: var(--black-600);
+  --switch-track-on: #38bdf8;
+  --accent: #38bdf8;
+
+  --button-bg: var(--black-300);
+  --button-border: var(--black-500);
+  --button-border-hover: var(--black-600);
+  --button-fg: var(--black-980);
+  --button-muted-fg: var(--black-700);
+  /* CTA principal único */
+  --button-active-bg: var(--black-980);
+  --button-active-fg: var(--black-000);
+
+  --input-bg: var(--black-300);
+  --input-border: var(--black-500);
+  --input-border-hover: var(--black-700);
+  --input-fg: var(--black-980);
+
+  --danger-fg: var(--black-danger);
+  --swatch-border: rgb(255 255 255 / 0.24);
+  --icon-fg: var(--black-980);
+
+  /* Tipografia */
+  --font-sans: "Helvetica Neue", Helvetica, Arial, -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
+  --font-regular: 400;
+  --font-medium: 500;
+  --font-semibold: 600;
+  --font-bold: 700;
+
+  --font-size-100: 10px;
+  --font-size-150: 11px;
+  --font-size-200: 12px;
+  --font-size-300: 13px;
+
+  /* Espaçamento (base 4px) */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+
+  /* Sizing */
+  --field-height: 30px;
+  --panel-width: 288px;
+
+  /* Raios */
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 12px;
+  --radius-full: 999px;
+
+  --panel-shadow: 0 20px 50px rgba(0, 0, 0, 0.45), 0 0 0 1px var(--sidebar-border);
+}

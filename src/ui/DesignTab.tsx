@@ -1,0 +1,403 @@
+import React from 'react';
+import {
+  AlignCenter,
+  AlignLeft,
+  AlignRight,
+  MousePointer2,
+} from 'lucide-react';
+import {
+  getBreadcrumbChain,
+  getElementCopy,
+  getElementHtml,
+  getShortLabel,
+  hasInlineRichChildren,
+  isEditableTextElement,
+  parseNumericCss,
+} from '../lib/dom-utils';
+import type { ComputedSnapshot } from '../lib/types';
+import { ColorField, NumberField, SegmentedTabs } from './primitives';
+
+const WEIGHT_OPTIONS = [
+  { value: '300', label: 'Light (300)' },
+  { value: '400', label: 'Regular (400)' },
+  { value: '500', label: 'Medium (500)' },
+  { value: '600', label: 'Semibold (600)' },
+  { value: '700', label: 'Bold (700)' },
+  { value: '800', label: 'Extrabold (800)' },
+];
+
+export function DesignTab({
+  selectedEl,
+  snapshot,
+  onSelectElement,
+  onStyleChange,
+  onCopyChange,
+}: {
+  selectedEl: HTMLElement | null;
+  snapshot: ComputedSnapshot | null;
+  onSelectElement: (el: HTMLElement) => void;
+  onStyleChange: (property: string, value: string) => void;
+  onCopyChange: (nextText: string, isHtml?: boolean) => void;
+}) {
+  if (!selectedEl || !snapshot) {
+    return (
+      <div className="ld-empty">
+        <MousePointer2 size={20} />
+        <div className="ld-empty-title">Click any element</div>
+        <div className="ld-empty-hint">
+          Double-click text on the page to edit copy inline.
+        </div>
+      </div>
+    );
+  }
+
+  const breadcrumbs = getBreadcrumbChain(selectedEl, 4);
+  const canEditCopy = isEditableTextElement(selectedEl);
+  const hasRichChildren = canEditCopy && hasInlineRichChildren(selectedEl);
+  const currentCopy = canEditCopy ? getElementCopy(selectedEl) : '';
+  const currentHtml = canEditCopy ? getElementHtml(selectedEl) : '';
+
+  const alignVal = (
+    snapshot.textAlign === 'center'
+      ? 'center'
+      : snapshot.textAlign === 'right' || snapshot.textAlign === 'end'
+        ? 'right'
+        : 'left'
+  ) as 'left' | 'center' | 'right';
+
+  return (
+    <div>
+      {/* Breadcrumbs para subir pro pai sem esforço */}
+      <div className="ld-breadcrumbs" aria-label="Element hierarchy">
+        {breadcrumbs.map((node, idx) => {
+          const isCurrent = node === selectedEl;
+          return (
+            <React.Fragment key={`${getShortLabel(node)}-${idx}`}>
+              {idx > 0 && <span className="ld-crumb-sep">›</span>}
+              <button
+                type="button"
+                className={`ld-crumb${isCurrent ? ' is-current' : ''}`}
+                title={getShortLabel(node)}
+                onClick={() => onSelectElement(node)}
+              >
+                {getShortLabel(node)}
+              </button>
+            </React.Fragment>
+          );
+        })}
+      </div>
+
+      {/* Copy */}
+      {canEditCopy && (
+        <CopySection
+          selectedEl={selectedEl}
+          hasRichChildren={hasRichChildren}
+          domCopy={currentCopy}
+          domHtml={currentHtml}
+          onCopyChange={onCopyChange}
+        />
+      )}
+
+      {/* Typography */}
+      <section className="ld-section">
+        <div className="ld-section-head">
+          <span className="ld-section-title">Typography</span>
+        </div>
+
+        <div className="ld-grid-2">
+          <div>
+            <span className="ld-field-label">Size</span>
+            <NumberField
+              prefix="T"
+              ariaLabel="Font size"
+              value={parseNumericCss(snapshot.fontSize)}
+              min={6}
+              onChange={(v) => onStyleChange('font-size', `${v}px`)}
+            />
+          </div>
+          <div>
+            <span className="ld-field-label">Weight</span>
+            <select
+              className="ld-select"
+              aria-label="Font weight"
+              value={
+                WEIGHT_OPTIONS.some((o) => o.value === snapshot.fontWeight)
+                  ? snapshot.fontWeight
+                  : '400'
+              }
+              onChange={(e) => onStyleChange('font-weight', e.target.value)}
+            >
+              {WEIGHT_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        <div className="ld-grid-2">
+          <div>
+            <span className="ld-field-label">Line</span>
+            <NumberField
+              prefix="↕"
+              ariaLabel="Line height"
+              value={parseNumericCss(snapshot.lineHeight)}
+              min={8}
+              onChange={(v) => onStyleChange('line-height', `${v}px`)}
+            />
+          </div>
+          <div>
+            <span className="ld-field-label">Track</span>
+            <NumberField
+              prefix="↔"
+              ariaLabel="Letter spacing"
+              value={parseNumericCss(snapshot.letterSpacing) ?? 0}
+              step={0.25}
+              onChange={(v) => onStyleChange('letter-spacing', `${v}px`)}
+            />
+          </div>
+        </div>
+
+        <div className="ld-grid-2">
+          <div>
+            <span className="ld-field-label">Color</span>
+            <ColorField
+              ariaLabel="Text color"
+              value={snapshot.color}
+              onChange={(hex) => onStyleChange('color', hex)}
+            />
+          </div>
+          <div>
+            <span className="ld-field-label">Align</span>
+            <SegmentedTabs
+              ariaLabel="Text alignment"
+              value={alignVal}
+              onChange={(next) => onStyleChange('text-align', next)}
+              options={[
+                { value: 'left', label: <AlignLeft size={13} />, title: 'Left' },
+                { value: 'center', label: <AlignCenter size={13} />, title: 'Center' },
+                { value: 'right', label: <AlignRight size={13} />, title: 'Right' },
+              ]}
+            />
+          </div>
+        </div>
+      </section>
+
+      {/* Size & Layout */}
+      <section className="ld-section">
+        <div className="ld-section-head">
+          <span className="ld-section-title">Size</span>
+        </div>
+
+        <div className="ld-grid-2">
+          <div>
+            <span className="ld-field-label">Width</span>
+            <NumberField
+              prefix="W"
+              ariaLabel="Width"
+              value={parseNumericCss(snapshot.width)}
+              min={0}
+              onChange={(v) => onStyleChange('width', `${v}px`)}
+            />
+          </div>
+          <div>
+            <span className="ld-field-label">Max Width</span>
+            <NumberField
+              prefix="Max"
+              ariaLabel="Max width"
+              value={parseNumericCss(snapshot.maxWidth)}
+              min={0}
+              placeholder="None"
+              onChange={(v) => onStyleChange('max-width', `${v}px`)}
+            />
+          </div>
+        </div>
+
+        <div className="ld-grid-2">
+          <div>
+            <span className="ld-field-label">Gap</span>
+            <NumberField
+              prefix="G"
+              ariaLabel="Gap"
+              value={parseNumericCss(snapshot.gap) ?? 0}
+              min={0}
+              onChange={(v) => onStyleChange('gap', `${v}px`)}
+            />
+          </div>
+          <div>
+            <span className="ld-field-label">Radius</span>
+            <NumberField
+              prefix="R"
+              ariaLabel="Border radius"
+              value={parseNumericCss(snapshot.borderRadius) ?? 0}
+              min={0}
+              onChange={(v) => onStyleChange('border-radius', `${v}px`)}
+            />
+          </div>
+        </div>
+      </section>
+
+      {/* Spacing */}
+      <section className="ld-section">
+        <div className="ld-section-head">
+          <span className="ld-section-title">Padding</span>
+        </div>
+        <div className="ld-grid-4">
+          <NumberField
+            prefix="T"
+            unit=""
+            ariaLabel="Padding top"
+            value={parseNumericCss(snapshot.paddingTop) ?? 0}
+            min={0}
+            onChange={(v) => onStyleChange('padding-top', `${v}px`)}
+          />
+          <NumberField
+            prefix="R"
+            unit=""
+            ariaLabel="Padding right"
+            value={parseNumericCss(snapshot.paddingRight) ?? 0}
+            min={0}
+            onChange={(v) => onStyleChange('padding-right', `${v}px`)}
+          />
+          <NumberField
+            prefix="B"
+            unit=""
+            ariaLabel="Padding bottom"
+            value={parseNumericCss(snapshot.paddingBottom) ?? 0}
+            min={0}
+            onChange={(v) => onStyleChange('padding-bottom', `${v}px`)}
+          />
+          <NumberField
+            prefix="L"
+            unit=""
+            ariaLabel="Padding left"
+            value={parseNumericCss(snapshot.paddingLeft) ?? 0}
+            min={0}
+            onChange={(v) => onStyleChange('padding-left', `${v}px`)}
+          />
+        </div>
+
+        <div className="ld-section-head" style={{ marginTop: 4 }}>
+          <span className="ld-section-title">Margin</span>
+        </div>
+        <div className="ld-grid-4">
+          <NumberField
+            prefix="T"
+            unit=""
+            ariaLabel="Margin top"
+            value={parseNumericCss(snapshot.marginTop) ?? 0}
+            onChange={(v) => onStyleChange('margin-top', `${v}px`)}
+          />
+          <NumberField
+            prefix="R"
+            unit=""
+            ariaLabel="Margin right"
+            value={parseNumericCss(snapshot.marginRight) ?? 0}
+            onChange={(v) => onStyleChange('margin-right', `${v}px`)}
+          />
+          <NumberField
+            prefix="B"
+            unit=""
+            ariaLabel="Margin bottom"
+            value={parseNumericCss(snapshot.marginBottom) ?? 0}
+            onChange={(v) => onStyleChange('margin-bottom', `${v}px`)}
+          />
+          <NumberField
+            prefix="L"
+            unit=""
+            ariaLabel="Margin left"
+            value={parseNumericCss(snapshot.marginLeft) ?? 0}
+            onChange={(v) => onStyleChange('margin-left', `${v}px`)}
+          />
+        </div>
+      </section>
+    </div>
+  );
+}
+
+/** Mantém draft local para preservar cursor, espaços finais e quebras de linha ao digitar. */
+function CopySection({
+  selectedEl,
+  hasRichChildren,
+  domCopy,
+  domHtml,
+  onCopyChange,
+}: {
+  selectedEl: HTMLElement;
+  hasRichChildren: boolean;
+  domCopy: string;
+  domHtml: string;
+  onCopyChange: (nextText: string, isHtml?: boolean) => void;
+}) {
+  const [mode, setMode] = React.useState<'html' | 'text'>(() =>
+    hasRichChildren ? 'html' : 'text',
+  );
+  const [showModeSwitch, setShowModeSwitch] = React.useState(hasRichChildren);
+
+  const activeDomValue = mode === 'html' ? domHtml : domCopy;
+  const [draft, setDraft] = React.useState(activeDomValue);
+  const lastCommittedRef = React.useRef(activeDomValue);
+
+  // Ao trocar o elemento selecionado, decide automaticamente se abre em HTML ou Text.
+  React.useEffect(() => {
+    const nextMode: 'html' | 'text' = hasRichChildren ? 'html' : 'text';
+    const nextVal = nextMode === 'html' ? domHtml : domCopy;
+    setMode(nextMode);
+    setShowModeSwitch(hasRichChildren);
+    setDraft(nextVal);
+    lastCommittedRef.current = nextVal;
+  }, [selectedEl]);
+
+  // Sincroniza quando o DOM muda de fora (undo/reset/inline) ou ao alternar HTML <-> Text.
+  React.useEffect(() => {
+    if (activeDomValue !== lastCommittedRef.current) {
+      setDraft(activeDomValue);
+      lastCommittedRef.current = activeDomValue;
+    }
+  }, [activeDomValue]);
+
+  const handleModeChange = (nextMode: 'html' | 'text') => {
+    setMode(nextMode);
+    const nextVal = nextMode === 'html' ? domHtml : domCopy;
+    setDraft(nextVal);
+    lastCommittedRef.current = nextVal;
+  };
+
+  return (
+    <section className="ld-section">
+      <div className="ld-section-head">
+        <span className="ld-section-title">Copy</span>
+        {showModeSwitch && (
+          <div className="ld-mini-tabs">
+            <SegmentedTabs
+              ariaLabel="Copy edit mode"
+              value={mode}
+              onChange={handleModeChange}
+              options={[
+                { value: 'html', label: 'HTML' },
+                { value: 'text', label: 'Text' },
+              ]}
+            />
+          </div>
+        )}
+      </div>
+      <textarea
+        className={`ld-textarea${mode === 'html' ? ' is-code' : ''}`}
+        aria-label={mode === 'html' ? 'Element HTML' : 'Element copy'}
+        spellCheck={mode === 'text'}
+        value={draft}
+        onKeyDown={(e) => {
+          // Evita que atalhos do site (Space, /, j, k) sequestrem a digitação.
+          e.stopPropagation();
+        }}
+        onChange={(e) => {
+          const next = e.target.value;
+          setDraft(next);
+          lastCommittedRef.current = next;
+          onCopyChange(next, mode === 'html');
+        }}
+      />
+    </section>
+  );
+}
