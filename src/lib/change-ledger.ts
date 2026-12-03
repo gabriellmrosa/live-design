@@ -3,7 +3,7 @@ import {
   getCleanPageUrl,
   getElementCopy,
   getElementHtml,
-  resolveAnyColorToHex,
+  resolveAnyColorToRgba,
   setElementCopy,
   setElementHtml,
 } from './dom-utils';
@@ -27,15 +27,22 @@ function getElementSessionId(el: HTMLElement): number {
   return id;
 }
 
-/** Compara dois valores CSS normalizando cores (evita diff falso entre rgb(0, 0, 0) e #000000). */
+/** Compara dois valores CSS normalizando cores com canal alpha (rgba(0,0,0,0.5) != black). */
 function areCssValuesEquivalent(a: string, b: string): boolean {
   const normA = a.trim().toLowerCase();
   const normB = b.trim().toLowerCase();
   if (normA === normB) return true;
 
-  const hexA = resolveAnyColorToHex(normA);
-  const hexB = resolveAnyColorToHex(normB);
-  if (hexA && hexB && hexA === hexB) return true;
+  const rgbaA = resolveAnyColorToRgba(normA);
+  const rgbaB = resolveAnyColorToRgba(normB);
+  if (rgbaA && rgbaB) {
+    return (
+      rgbaA[0] === rgbaB[0] &&
+      rgbaA[1] === rgbaB[1] &&
+      rgbaA[2] === rgbaB[2] &&
+      rgbaA[3] === rgbaB[3]
+    );
+  }
 
   return false;
 }
@@ -192,11 +199,16 @@ export function applyTokenChange(
   return [...changes, record];
 }
 
-function resolveStyleTargetElement(target: StyleChangeRecord): HTMLElement | null {
-  if (target.element.isConnected) return target.element;
-  // Se um ancestral teve innerHTML restaurado, re-localiza o filho recriado pelo seletor único.
+function resolveElementForRevert(
+  element: HTMLElement,
+  selector: string,
+  pageUrl: string,
+): HTMLElement | null {
+  if (element.isConnected) return element;
+  // Só busca pelo seletor se ainda estivermos na mesma rota (evita alterar outra página em SPAs).
+  if (pageUrl !== getCleanPageUrl()) return null;
   try {
-    return document.querySelector<HTMLElement>(target.context.selector);
+    return document.querySelector<HTMLElement>(selector);
   } catch {
     return null;
   }
@@ -208,7 +220,7 @@ export function revertChange(changes: ChangeRecord[], id: string): ChangeRecord[
   if (!target) return changes;
 
   if (target.kind === 'style') {
-    const el = resolveStyleTargetElement(target);
+    const el = resolveElementForRevert(target.element, target.context.selector, target.pageUrl);
     if (el) {
       if (target.beforeInline) {
         el.style.setProperty(target.property, target.beforeInline, target.beforeInlinePriority);
@@ -218,15 +230,7 @@ export function revertChange(changes: ChangeRecord[], id: string): ChangeRecord[
     }
   } else if (target.kind === 'copy') {
     // Sempre restaura o innerHTML original (devolve negrito/itálico/spans mesmo após edição em modo Text).
-    const el = target.element.isConnected
-      ? target.element
-      : (() => {
-          try {
-            return document.querySelector<HTMLElement>(target.context.selector);
-          } catch {
-            return null;
-          }
-        })();
+    const el = resolveElementForRevert(target.element, target.context.selector, target.pageUrl);
     if (el) {
       setElementHtml(el, target.beforeHtml);
     }

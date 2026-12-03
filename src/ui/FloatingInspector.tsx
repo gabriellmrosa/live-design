@@ -70,6 +70,9 @@ export function FloatingInspector() {
   const overlayRef = useRef<PageOverlay | null>(null);
   const inlineEditingRef = useRef<HTMLElement | null>(null);
   const dragRef = useRef<{ offsetX: number; offsetY: number } | null>(null);
+  // Espelho síncrono do Change Ledger para mutar o DOM ANTES de reler o snapshot.
+  const changesRef = useRef<ChangeRecord[]>([]);
+  changesRef.current = changes;
 
   // Inicializa o overlay na página e mantém sincronizado + painel sempre dentro da janela.
   useEffect(() => {
@@ -169,9 +172,10 @@ export function FloatingInspector() {
 
       selectElement(target);
 
-      // Captura o HTML original ANTES de editar — assim Esc sem edição não destrói filhos (SVGs/spans)
-      // e qualquer edição real entra corretamente no Change Ledger com beforeHtml preservado.
+      // Captura o HTML original ANTES de editar — Esc cancela restaurando beforeHtml;
+      // Enter/blur registra no Change Ledger somente se houve mudança real.
       const beforeHtml = getElementHtml(target);
+      let cancelled = false;
       inlineEditingRef.current = target;
       const prevEditable = target.getAttribute('contenteditable');
       target.setAttribute('contenteditable', 'true');
@@ -186,9 +190,15 @@ export function FloatingInspector() {
           target.setAttribute('contenteditable', prevEditable);
         }
 
-        const afterHtml = getElementHtml(target);
-        if (afterHtml !== beforeHtml) {
-          setChanges((prev) => applyCopyChange(prev, target, afterHtml, true, beforeHtml));
+        if (cancelled) {
+          target.innerHTML = beforeHtml;
+        } else {
+          const afterHtml = getElementHtml(target);
+          if (afterHtml !== beforeHtml) {
+            const next = applyCopyChange(changesRef.current, target, afterHtml, true, beforeHtml);
+            changesRef.current = next;
+            setChanges(next);
+          }
         }
         setSnapshot(readComputedSnapshot(target));
         overlayRef.current?.refresh();
@@ -198,7 +208,11 @@ export function FloatingInspector() {
 
       const onInlineKey = (ke: KeyboardEvent) => {
         ke.stopPropagation();
-        if (ke.key === 'Escape' || (ke.key === 'Enter' && !ke.shiftKey)) {
+        if (ke.key === 'Escape') {
+          ke.preventDefault();
+          cancelled = true;
+          target.blur();
+        } else if (ke.key === 'Enter' && !ke.shiftKey) {
           ke.preventDefault();
           target.blur();
         }
@@ -209,6 +223,8 @@ export function FloatingInspector() {
     };
 
     const onKeyDown = (e: KeyboardEvent) => {
+      // Esc dentro de um campo do próprio painel cancela o campo, não pausa a inspeção.
+      if (isOwnElement(e.target)) return;
       if (e.key === 'Escape' && !inlineEditingRef.current) {
         setInspecting(false);
       }
@@ -267,11 +283,13 @@ export function FloatingInspector() {
     window.addEventListener('pointerup', onUp);
   };
 
-  // Handlers de edição que atualizam DOM + Change Ledger + Snapshot + Overlay.
+  // Handlers de edição: mutam o DOM sincronamente ANTES de reler o snapshot para a UI refletir na hora.
   const handleStyleChange = useCallback(
     (property: string, value: string) => {
       if (!selectedEl) return;
-      setChanges((prev) => applyStyleChange(prev, selectedEl, property, value));
+      const next = applyStyleChange(changesRef.current, selectedEl, property, value);
+      changesRef.current = next;
+      setChanges(next);
       setSnapshot(readComputedSnapshot(selectedEl));
       overlayRef.current?.refresh();
     },
@@ -281,7 +299,9 @@ export function FloatingInspector() {
   const handleCopyChange = useCallback(
     (nextText: string, isHtml = false) => {
       if (!selectedEl) return;
-      setChanges((prev) => applyCopyChange(prev, selectedEl, nextText, isHtml));
+      const next = applyCopyChange(changesRef.current, selectedEl, nextText, isHtml);
+      changesRef.current = next;
+      setChanges(next);
       setSnapshot(readComputedSnapshot(selectedEl));
       overlayRef.current?.refresh();
     },
@@ -290,7 +310,9 @@ export function FloatingInspector() {
 
   const handleTokenChange = useCallback(
     (tokenName: string, nextValue: string) => {
-      setChanges((prev) => applyTokenChange(prev, tokenName, nextValue));
+      const next = applyTokenChange(changesRef.current, tokenName, nextValue);
+      changesRef.current = next;
+      setChanges(next);
       setTokens(discoverRootCssVariables());
       if (selectedEl) setSnapshot(readComputedSnapshot(selectedEl));
       overlayRef.current?.refresh();
@@ -300,7 +322,9 @@ export function FloatingInspector() {
 
   const handleRevert = useCallback(
     (id: string) => {
-      setChanges((prev) => revertChange(prev, id));
+      const next = revertChange(changesRef.current, id);
+      changesRef.current = next;
+      setChanges(next);
       setTokens(discoverRootCssVariables());
       if (selectedEl && selectedEl.isConnected) {
         setSnapshot(readComputedSnapshot(selectedEl));
@@ -314,7 +338,9 @@ export function FloatingInspector() {
   );
 
   const handleResetAll = useCallback(() => {
-    setChanges((prev) => revertAllChanges(prev));
+    const next = revertAllChanges(changesRef.current);
+    changesRef.current = next;
+    setChanges(next);
     setTokens(discoverRootCssVariables());
     if (selectedEl && selectedEl.isConnected) {
       setSnapshot(readComputedSnapshot(selectedEl));

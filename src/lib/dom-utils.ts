@@ -81,19 +81,16 @@ export function cssColorToHex(input: string): string | null {
 }
 
 /**
- * Resolve qualquer cor CSS válida (hex, rgb, hsl, oklch, oklab, color-mix, named) para #rrggbb
- * rasterizando 1 pixel em canvas 2D. Retorna null para strings inválidas ou totalmente transparentes.
+ * Resolve qualquer cor CSS válida para [r, g, b, a] (0..255) rasterizando 1 pixel em canvas 2D.
+ * Permite comparar cores considerando transparência (rgba(0,0,0,0.5) != black).
  */
 let probeCtx: CanvasRenderingContext2D | null = null;
-export function resolveAnyColorToHex(value: string): string | null {
+export function resolveAnyColorToRgba(value: string): [number, number, number, number] | null {
   const trimmed = value.trim();
-  if (!trimmed || trimmed.toLowerCase() === 'transparent') return null;
+  if (!trimmed) return null;
   if (typeof CSS !== 'undefined' && typeof CSS.supports === 'function' && !CSS.supports('color', trimmed)) {
     return null;
   }
-
-  const direct = cssColorToHex(trimmed);
-  if (direct) return direct;
 
   if (!probeCtx) {
     const canvas = document.createElement('canvas');
@@ -108,7 +105,21 @@ export function resolveAnyColorToHex(value: string): string | null {
   probeCtx.fillStyle = trimmed;
   probeCtx.fillRect(0, 0, 1, 1);
 
-  const [r, g, b, a] = probeCtx.getImageData(0, 0, 1, 1).data;
+  const data = probeCtx.getImageData(0, 0, 1, 1).data;
+  return [data[0], data[1], data[2], data[3]];
+}
+
+/**
+ * Resolve qualquer cor CSS válida (hex, rgb, hsl, oklch, oklab, color-mix, named) para #rrggbb.
+ * Retorna null para strings inválidas ou totalmente transparentes.
+ */
+export function resolveAnyColorToHex(value: string): string | null {
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.toLowerCase() === 'transparent') return null;
+
+  const rgba = resolveAnyColorToRgba(trimmed);
+  if (!rgba) return null;
+  const [r, g, b, a] = rgba;
   // Rejeita cores 100% transparentes (ex.: rgb(0 0 0 / 0), #00000000) para não parecerem sólidas.
   if (a === 0) return null;
 
@@ -314,19 +325,9 @@ export function setElementHtml(el: HTMLElement, nextHtml: string): void {
   el.innerHTML = nextHtml;
 }
 
-/** Atualiza o texto do elemento preservando filhos quando possível. */
+/** Substitui o texto inteiro no modo Text (o beforeHtml fica salvo no ledger para Undo fiel). */
 export function setElementCopy(el: HTMLElement, nextText: string): void {
-  const textNodes = Array.from(el.childNodes).filter(
-    (n) => n.nodeType === Node.TEXT_NODE && (n.textContent?.trim().length ?? 0) > 0,
-  );
-
-  if (el.children.length === 0) {
-    el.textContent = nextText;
-  } else if (textNodes.length === 1) {
-    textNodes[0].textContent = nextText;
-  } else {
-    el.innerText = nextText;
-  }
+  el.textContent = nextText;
 }
 
 /** Extrai contexto rico do elemento para o Change Ledger e export de patch. */
@@ -354,19 +355,24 @@ export function extractElementContext(el: HTMLElement): ElementContext {
   };
 }
 
-/** Detecta o layout do pai e o alinhamento horizontal atual da caixa do elemento. */
+/** Detecta o layout do pai, o alinhamento horizontal atual e se o controle tem efeito real. */
 export function detectBoxAlign(
   el: HTMLElement,
   cs: CSSStyleDeclaration,
   rect: DOMRect,
-): { boxAlign: BoxAlign; parentLayout: ParentLayoutKind } {
+): { boxAlign: BoxAlign; canAlignBox: boolean; parentLayout: ParentLayoutKind } {
   const parent = el.parentElement;
-  if (!parent) {
-    return { boxAlign: 'left', parentLayout: 'block' };
+  if (!parent || el === document.body || el === document.documentElement) {
+    return { boxAlign: 'left', canAlignBox: false, parentLayout: 'block' };
   }
 
   const parentCs = window.getComputedStyle(parent);
   const pDisplay = parentCs.display;
+  const pRect = parent.getBoundingClientRect();
+  const pPadL = (parseFloat(parentCs.paddingLeft) || 0) + (parseFloat(parentCs.borderLeftWidth) || 0);
+  const pPadR = (parseFloat(parentCs.paddingRight) || 0) + (parseFloat(parentCs.borderRightWidth) || 0);
+  const parentInnerWidth = Math.max(0, pRect.width - pPadL - pPadR);
+  const hasHorizontalRoom = parentInnerWidth - rect.width > 4;
 
   if (
     (pDisplay === 'flex' || pDisplay === 'inline-flex') &&
@@ -379,7 +385,7 @@ export function detectBoxAlign(
         : raw === 'flex-end' || raw === 'end' || raw === 'self-end'
           ? 'right'
           : 'left';
-    return { boxAlign, parentLayout: 'flex-col' };
+    return { boxAlign, canAlignBox: hasHorizontalRoom, parentLayout: 'flex-col' };
   }
 
   if (pDisplay === 'grid' || pDisplay === 'inline-grid') {
@@ -390,40 +396,40 @@ export function detectBoxAlign(
         : raw === 'end' || raw === 'flex-end' || raw === 'self-end' || raw === 'right'
           ? 'right'
           : 'left';
-    return { boxAlign, parentLayout: 'grid' };
+    return { boxAlign, canAlignBox: hasHorizontalRoom, parentLayout: 'grid' };
   }
 
-  // Pai block (ou flex-row): checa inline margin auto ou geometria real dentro do pai (ex.: mx-auto).
+  // Em pai block, elementos inline/inline-block (ex.: button, span, a) não se alinham com margin: auto.
+  const isInlineBox = cs.display.startsWith('inline') || cs.display === 'contents';
+  const canAlignBox = !isInlineBox && hasHorizontalRoom;
+
   const mlInline = el.style.marginLeft.trim();
   const mrInline = el.style.marginRight.trim();
   if (mlInline === 'auto' && mrInline === 'auto') {
-    return { boxAlign: 'center', parentLayout: 'block' };
+    return { boxAlign: 'center', canAlignBox, parentLayout: 'block' };
   }
   if (mlInline === 'auto' && mrInline !== 'auto') {
-    return { boxAlign: 'right', parentLayout: 'block' };
+    return { boxAlign: 'right', canAlignBox, parentLayout: 'block' };
   }
 
-  const pRect = parent.getBoundingClientRect();
-  const pPadL = (parseFloat(parentCs.paddingLeft) || 0) + (parseFloat(parentCs.borderLeftWidth) || 0);
-  const pPadR = (parseFloat(parentCs.paddingRight) || 0) + (parseFloat(parentCs.borderRightWidth) || 0);
   const leftGap = rect.left - (pRect.left + pPadL);
   const rightGap = pRect.right - pPadR - rect.right;
 
   if (leftGap > 4 && rightGap > 4 && Math.abs(leftGap - rightGap) <= 4) {
-    return { boxAlign: 'center', parentLayout: 'block' };
+    return { boxAlign: 'center', canAlignBox, parentLayout: 'block' };
   }
   if (leftGap > 4 && rightGap <= 4) {
-    return { boxAlign: 'right', parentLayout: 'block' };
+    return { boxAlign: 'right', canAlignBox, parentLayout: 'block' };
   }
 
-  return { boxAlign: 'left', parentLayout: 'block' };
+  return { boxAlign: 'left', canAlignBox, parentLayout: 'block' };
 }
 
 /** Lê snapshot de estilos computados para preencher o Inspector. */
 export function readComputedSnapshot(el: HTMLElement): ComputedSnapshot {
   const cs = window.getComputedStyle(el);
   const rect = el.getBoundingClientRect();
-  const { boxAlign, parentLayout } = detectBoxAlign(el, cs, rect);
+  const { boxAlign, canAlignBox, parentLayout } = detectBoxAlign(el, cs, rect);
   const horizontalExtras =
     (parseFloat(cs.paddingLeft) || 0) +
     (parseFloat(cs.paddingRight) || 0) +
@@ -445,6 +451,7 @@ export function readComputedSnapshot(el: HTMLElement): ComputedSnapshot {
     boxSizing: cs.boxSizing,
     horizontalExtras: Math.round(horizontalExtras * 100) / 100,
     boxAlign,
+    canAlignBox,
     parentLayout,
     display: cs.display,
     gap: cs.gap === 'normal' ? '0px' : cs.gap,

@@ -59,16 +59,35 @@ const elevateToTopLayer = () => {
 
 elevateToTopLayer();
 
-// Quando um <dialog> nativo abre em showModal(), re-eleva o painel acima dele na Top Layer.
+// Quando um <dialog> nativo abre em showModal(), o Chrome marca tudo fora dele como inert.
+// Mover o host para dentro do <dialog:modal> ativo (e devolver ao fechar) mantém o painel 100% interativo.
+const syncHostForNativeDialogs = () => {
+  const openModals = Array.from(document.querySelectorAll<HTMLDialogElement>('dialog[open]')).filter(
+    (d) => {
+      try {
+        return d.matches(':modal');
+      } catch {
+        return false;
+      }
+    },
+  );
+  const topModal = openModals[openModals.length - 1];
+  const desiredParent: HTMLElement = topModal ?? document.documentElement;
+  if (host.parentElement !== desiredParent) {
+    desiredParent.appendChild(host);
+    elevateToTopLayer();
+  }
+};
+
+syncHostForNativeDialogs();
+
 const dialogObserver = new MutationObserver((mutations) => {
   for (const m of mutations) {
     if (
-      m.type === 'attributes' &&
-      m.attributeName === 'open' &&
-      m.target instanceof HTMLDialogElement &&
-      m.target.open
+      (m.type === 'attributes' && m.attributeName === 'open' && m.target instanceof HTMLDialogElement) ||
+      m.type === 'childList'
     ) {
-      elevateToTopLayer();
+      syncHostForNativeDialogs();
       break;
     }
   }
@@ -76,6 +95,7 @@ const dialogObserver = new MutationObserver((mutations) => {
 dialogObserver.observe(document.documentElement, {
   subtree: true,
   attributes: true,
+  childList: true,
   attributeFilter: ['open'],
 });
 

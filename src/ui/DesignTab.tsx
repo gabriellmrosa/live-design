@@ -247,7 +247,9 @@ export function DesignTab({
             <NumberField
               prefix="R"
               ariaLabel="Border radius"
-              value={parseNumericCss(snapshot.borderRadius) ?? 0}
+              value={parseNumericCss(snapshot.borderRadius)}
+              fallbackValue={8}
+              placeholder="—"
               min={0}
               onChange={(v) => onStyleChange('border-radius', `${v}px`)}
             />
@@ -259,6 +261,7 @@ export function DesignTab({
           <SegmentedTabs<BoxAlign>
             ariaLabel="Horizontal box alignment"
             value={snapshot.boxAlign}
+            disabled={!snapshot.canAlignBox}
             onChange={(next) => {
               // Escolhe a propriedade CSS idiomática conforme o layout do container pai.
               if (snapshot.parentLayout === 'flex-col') {
@@ -267,6 +270,11 @@ export function DesignTab({
                   center: 'center',
                   right: 'flex-end',
                 };
+                // Em flex-col, margens auto (ex.: mx-auto) vencem align-self; zera se estiverem ativas.
+                if (selectedEl.style.marginLeft === 'auto' || selectedEl.style.marginRight === 'auto') {
+                  onStyleChange('margin-left', '0px');
+                  onStyleChange('margin-right', '0px');
+                }
                 onStyleChange('align-self', map[next]);
               } else if (snapshot.parentLayout === 'grid') {
                 const map: Record<BoxAlign, string> = {

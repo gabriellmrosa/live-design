@@ -29,6 +29,7 @@ export interface ComputedSnapshot {
   boxSizing: string;
   horizontalExtras: number; // padding L/R + border L/R para compensar content-box
   boxAlign: BoxAlign;
+  canAlignBox: boolean;
   parentLayout: ParentLayoutKind;
   display: string;
   gap: string;

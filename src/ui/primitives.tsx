@@ -13,14 +13,21 @@ export function SegmentedTabs<T extends string>({
   value,
   onChange,
   ariaLabel,
+  disabled = false,
 }: {
   options: SegmentedOption<T>[];
   value: T;
   onChange: (next: T) => void;
   ariaLabel: string;
+  disabled?: boolean;
 }) {
   return (
-    <div className="ld-segmented" role="tablist" aria-label={ariaLabel}>
+    <div
+      className={`ld-segmented${disabled ? ' is-disabled' : ''}`}
+      role="tablist"
+      aria-label={ariaLabel}
+      aria-disabled={disabled || undefined}
+    >
       {options.map((opt) => {
         const selected = opt.value === value;
         return (
@@ -28,10 +35,13 @@ export function SegmentedTabs<T extends string>({
             key={opt.value}
             type="button"
             role="tab"
+            disabled={disabled}
             aria-selected={selected}
-            title={opt.title}
+            title={disabled ? 'Not applicable to this element' : opt.title}
             className={`ld-segmented-btn${selected ? ' is-selected' : ''}`}
-            onClick={() => onChange(opt.value)}
+            onClick={() => {
+              if (!disabled) onChange(opt.value);
+            }}
           >
             {opt.label}
             {typeof opt.badge === 'number' && opt.badge > 0 && (
@@ -157,14 +167,23 @@ export function NumberField({
   const handleScrubStart = (e: React.PointerEvent<HTMLSpanElement>) => {
     e.preventDefault();
     const startVal = value ?? fallbackValue;
+    let hasMoved = false;
+    let lastEmitted = startVal;
     scrubbingRef.current = { startX: e.clientX, startVal };
 
     const onMove = (moveEvent: PointerEvent) => {
       if (!scrubbingRef.current) return;
       const dx = moveEvent.clientX - scrubbingRef.current.startX;
-      if (dx === 0) return;
+      if (!hasMoved && Math.abs(dx) < 2) return;
+      hasMoved = true;
       const factor = moveEvent.shiftKey ? 10 : 1;
-      clampAndCommit(scrubbingRef.current.startVal + Math.round(dx / 2) * step * factor);
+      const raw = scrubbingRef.current.startVal + Math.round(dx / 2) * step * factor;
+      const clamped = min !== undefined ? Math.max(min, raw) : raw;
+      const rounded = Math.round(clamped * 100) / 100;
+      if (rounded !== lastEmitted) {
+        lastEmitted = rounded;
+        onChange(rounded);
+      }
     };
 
     const onUp = () => {
