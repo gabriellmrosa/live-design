@@ -1,5 +1,6 @@
 node_modules/
 dist/
+store-assets/
 *.zip
 .DS_Store
 *.log

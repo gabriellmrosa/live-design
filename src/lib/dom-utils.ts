@@ -3,6 +3,16 @@ import type { ComputedSnapshot, ElementContext, RootToken } from './types';
 export const ROOT_HOST_ID = 'livedesign-root';
 export const OVERLAY_HOST_ID = 'livedesign-overlay';
 
+/** Retorna a URL atual sem query string (?token=...) nem hash para não vazar segredos no patch. */
+export function getCleanPageUrl(): string {
+  try {
+    const u = new URL(window.location.href);
+    return `${u.origin}${u.pathname}`;
+  } catch {
+    return window.location.origin + window.location.pathname;
+  }
+}
+
 /** Verifica se o nó pertence à própria UI da extensão (nunca inspecionar). */
 export function isOwnElement(node: EventTarget | Node | null): boolean {
   if (!node || !(node instanceof Node)) return false;
@@ -19,10 +29,21 @@ export function isOwnElement(node: EventTarget | Node | null): boolean {
   return false;
 }
 
+/** Sobe até o HTMLElement mais próximo (ex.: clique num <path>/<svg> dentro de um <a> ou <button>). */
+export function resolveHtmlElement(target: EventTarget | null): HTMLElement | null {
+  if (!(target instanceof Node)) return null;
+  let cur: Node | null = target;
+  while (cur) {
+    if (cur instanceof HTMLElement) return cur;
+    cur = cur.parentNode;
+  }
+  return null;
+}
+
 /** Converte rgb/rgba computado pelo navegador em #rrggbb (ou null se transparente). */
 export function cssColorToHex(input: string): string | null {
   const trimmed = input.trim();
-  if (!trimmed || trimmed === 'transparent') return null;
+  if (!trimmed || trimmed.toLowerCase() === 'transparent') return null;
 
   if (/^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(trimmed)) {
     if (trimmed.length === 4) {
@@ -39,8 +60,11 @@ export function cssColorToHex(input: string): string | null {
   );
   if (!rgbMatch) return null;
 
-  const alpha = rgbMatch[4];
-  if (alpha !== undefined && parseFloat(alpha) === 0) return null;
+  const alphaRaw = rgbMatch[4];
+  if (alphaRaw !== undefined) {
+    const alpha = alphaRaw.endsWith('%') ? parseFloat(alphaRaw) / 100 : parseFloat(alphaRaw);
+    if (alpha <= 0) return null;
+  }
 
   const toHex = (n: string) =>
     Math.max(0, Math.min(255, Math.round(parseFloat(n))))
@@ -50,11 +74,18 @@ export function cssColorToHex(input: string): string | null {
   return `#${toHex(rgbMatch[1])}${toHex(rgbMatch[2])}${toHex(rgbMatch[3])}`;
 }
 
-/** Resolve qualquer cor CSS (hsl, oklch, named, var) para hex via canvas 2D. */
+/**
+ * Resolve qualquer cor CSS válida (hex, rgb, hsl, oklch, oklab, color-mix, named) para #rrggbb
+ * rasterizando 1 pixel em canvas 2D. Retorna null para strings inválidas ou totalmente transparentes.
+ */
 let probeCtx: CanvasRenderingContext2D | null = null;
 export function resolveAnyColorToHex(value: string): string | null {
   const trimmed = value.trim();
-  if (!trimmed) return null;
+  if (!trimmed || trimmed.toLowerCase() === 'transparent') return null;
+  if (typeof CSS !== 'undefined' && typeof CSS.supports === 'function' && !CSS.supports('color', trimmed)) {
+    return null;
+  }
+
   const direct = cssColorToHex(trimmed);
   if (direct) return direct;
 
@@ -62,75 +93,119 @@ export function resolveAnyColorToHex(value: string): string | null {
     const canvas = document.createElement('canvas');
     canvas.width = 1;
     canvas.height = 1;
-    probeCtx = canvas.getContext('2d');
+    probeCtx = canvas.getContext('2d', { willReadFrequently: true });
   }
   if (!probeCtx) return null;
 
-  // Testa se o valor é aceito como cor válida comparando contra um sentinela.
-  probeCtx.fillStyle = '#010203';
-  const before = probeCtx.fillStyle;
+  probeCtx.clearRect(0, 0, 1, 1);
+  probeCtx.fillStyle = 'rgba(0, 0, 0, 0)';
   probeCtx.fillStyle = trimmed;
-  const after = probeCtx.fillStyle;
-  if (after === before && trimmed.toLowerCase() !== '#010203') {
-    // Segunda checagem para o caso improvável de o valor real ser #010203.
-    probeCtx.fillStyle = '#fefdfc';
-    probeCtx.fillStyle = trimmed;
-    if (probeCtx.fillStyle === '#fefdfc') return null;
-  }
-  return cssColorToHex(after) ?? (after.startsWith('#') ? after.toLowerCase() : null);
+  probeCtx.fillRect(0, 0, 1, 1);
+
+  const [r, g, b, a] = probeCtx.getImageData(0, 0, 1, 1).data;
+  // Rejeita cores 100% transparentes (ex.: rgb(0 0 0 / 0), #00000000) para não parecerem sólidas.
+  if (a === 0) return null;
+
+  const toHex = (n: number) => n.toString(16).padStart(2, '0');
+  return `#${toHex(r)}${toHex(g)}${toHex(b)}`;
 }
 
-/** Constrói um seletor CSS curto, legível e estável para a LLM achar o elemento. */
+/** Valida se a string é uma cor CSS válida (aceita inclusive transparent). */
+export function isValidCssColor(value: string): boolean {
+  const trimmed = value.trim();
+  if (!trimmed) return false;
+  if (typeof CSS !== 'undefined' && typeof CSS.supports === 'function') {
+    return CSS.supports('color', trimmed);
+  }
+  return resolveAnyColorToHex(trimmed) !== null;
+}
+
+function isUniqueSelector(selector: string): boolean {
+  try {
+    return document.querySelectorAll(selector).length === 1;
+  } catch {
+    return false;
+  }
+}
+
+function formatSegment(el: HTMLElement, forceIndex: boolean): string {
+  if (el.id) return `#${CSS.escape(el.id)}`;
+
+  const tag = el.tagName.toLowerCase();
+  const testId = el.getAttribute('data-testid');
+  if (testId) return `${tag}[data-testid="${CSS.escape(testId)}"]`;
+
+  const meaningfulClasses = Array.from(el.classList)
+    .filter((c) => !c.startsWith('livedesign-') && c.length <= 40)
+    .slice(0, 2);
+
+  let segment = tag;
+  if (meaningfulClasses.length > 0) {
+    segment += meaningfulClasses.map((c) => `.${CSS.escape(c)}`).join('');
+  }
+
+  if (el.parentElement && (forceIndex || meaningfulClasses.length === 0)) {
+    const siblings = Array.from(el.parentElement.children).filter(
+      (s) => s.tagName === el.tagName,
+    );
+    if (siblings.length > 1) {
+      segment += `:nth-of-type(${siblings.indexOf(el) + 1})`;
+    }
+  }
+
+  return segment;
+}
+
+/**
+ * Constrói um seletor CSS curto, legível e ÚNICO no documento.
+ * Quando há elementos repetidos (ex.: cards iguais), inclui :nth-of-type() para desambiguar.
+ */
 export function buildStableSelector(el: HTMLElement): string {
   if (el.id) {
-    return `#${CSS.escape(el.id)}`;
+    const byId = `#${CSS.escape(el.id)}`;
+    if (isUniqueSelector(byId)) return byId;
   }
 
   const testId = el.getAttribute('data-testid');
   if (testId) {
-    return `${el.tagName.toLowerCase()}[data-testid="${testId}"]`;
+    const byTestId = `${el.tagName.toLowerCase()}[data-testid="${CSS.escape(testId)}"]`;
+    if (isUniqueSelector(byTestId)) return byTestId;
   }
 
-  const parts: string[] = [];
-  let current: HTMLElement | null = el;
-  let depth = 0;
-
-  while (current && current !== document.body && current !== document.documentElement && depth < 4) {
-    let segment = current.tagName.toLowerCase();
-
-    if (current.id) {
-      parts.unshift(`#${CSS.escape(current.id)}`);
-      break;
-    }
-
-    const currentTestId = current.getAttribute('data-testid');
-    if (currentTestId) {
-      parts.unshift(`${segment}[data-testid="${currentTestId}"]`);
-      break;
-    }
-
-    const meaningfulClasses = Array.from(current.classList)
-      .filter((c) => !c.startsWith('livedesign-') && c.length <= 40)
-      .slice(0, 2);
-
-    if (meaningfulClasses.length > 0) {
-      segment += meaningfulClasses.map((c) => `.${CSS.escape(c)}`).join('');
-    } else if (current.parentElement) {
-      const siblings = Array.from(current.parentElement.children).filter(
-        (s) => s.tagName === current!.tagName,
-      );
-      if (siblings.length > 1) {
-        const index = siblings.indexOf(current) + 1;
-        segment += `:nth-of-type(${index})`;
-      }
-    }
-
-    parts.unshift(segment);
-    current = current.parentElement;
-    depth++;
+  // Passo 1: tenta caminho legível (sem índices desnecessários) subindo até 5 níveis.
+  const chain: HTMLElement[] = [];
+  let cur: HTMLElement | null = el;
+  while (cur && cur !== document.body && cur !== document.documentElement && chain.length < 6) {
+    chain.unshift(cur);
+    if (cur.id) break;
+    cur = cur.parentElement;
   }
 
-  return parts.join(' > ');
+  const cleanParts = chain.map((node) => formatSegment(node, false));
+  const cleanSelector = cleanParts.join(' > ');
+  if (isUniqueSelector(cleanSelector)) {
+    return cleanSelector;
+  }
+
+  // Passo 2: desambigua adicionando :nth-of-type() nos níveis que têm irmãos repetidos.
+  const indexedParts = [...cleanParts];
+  for (let i = chain.length - 1; i >= 0; i--) {
+    indexedParts[i] = formatSegment(chain[i], true);
+    const candidate = indexedParts.join(' > ');
+    if (isUniqueSelector(candidate)) {
+      return candidate;
+    }
+  }
+
+  // Passo 3: se ainda houver ambiguidade em árvores muito fundas, sobe até o body com índices.
+  const fullParts: string[] = [];
+  let deep: HTMLElement | null = el;
+  while (deep && deep !== document.body && deep !== document.documentElement) {
+    fullParts.unshift(formatSegment(deep, true));
+    if (deep.id && isUniqueSelector(fullParts.join(' > '))) break;
+    deep = deep.parentElement;
+  }
+  return fullParts.join(' > ');
 }
 
 /** Retorna um rótulo curto para breadcrumbs (ex: h1.hero-title, button#cta). */
@@ -255,7 +330,7 @@ export function extractElementContext(el: HTMLElement): ElementContext {
     .slice(0, -1)
     .map((node) => getShortLabel(node));
 
-  const rawText = getElementCopy(el).replace(/\s+/g, ' ');
+  const rawText = getElementCopy(el).replace(/\s+/g, ' ').trim();
   const textPreview = rawText.length > 80 ? `${rawText.slice(0, 77)}...` : rawText;
 
   return {
@@ -276,17 +351,27 @@ export function extractElementContext(el: HTMLElement): ElementContext {
 /** Lê snapshot de estilos computados para preencher o Inspector. */
 export function readComputedSnapshot(el: HTMLElement): ComputedSnapshot {
   const cs = window.getComputedStyle(el);
+  const rect = el.getBoundingClientRect();
+  const horizontalExtras =
+    (parseFloat(cs.paddingLeft) || 0) +
+    (parseFloat(cs.paddingRight) || 0) +
+    (parseFloat(cs.borderLeftWidth) || 0) +
+    (parseFloat(cs.borderRightWidth) || 0);
+
   return {
     fontSize: cs.fontSize,
     fontWeight: cs.fontWeight,
     lineHeight: cs.lineHeight,
     letterSpacing: cs.letterSpacing,
-    color: cssColorToHex(cs.color) ?? cs.color,
+    color: resolveAnyColorToHex(cs.color) ?? cs.color,
     textAlign: cs.textAlign,
     fontFamily: cs.fontFamily,
-    width: el.style.width || `${Math.round(el.getBoundingClientRect().width)}px`,
+    // Mostra sempre a largura visual real da caixa (em content-box o campo desconta extras ao gravar).
+    width: `${Math.round(rect.width)}px`,
     maxWidth: cs.maxWidth,
-    height: el.style.height || `${Math.round(el.getBoundingClientRect().height)}px`,
+    height: `${Math.round(rect.height)}px`,
+    boxSizing: cs.boxSizing,
+    horizontalExtras: Math.round(horizontalExtras * 100) / 100,
     display: cs.display,
     gap: cs.gap === 'normal' ? '0px' : cs.gap,
     borderRadius: cs.borderRadius,
@@ -304,11 +389,17 @@ export function readComputedSnapshot(el: HTMLElement): ComputedSnapshot {
 /** Extrai o valor numérico em px (ou número puro) de uma string CSS. */
 export function parseNumericCss(value: string): number | null {
   if (!value || value === 'normal' || value === 'none' || value === 'auto') return null;
-  const parsed = parseFloat(value);
+  const trimmed = value.trim();
+  // Só extrai números de valores em px ou sem unidade (não converte % ou rem calado para px).
+  if (!/^-?\d+(?:\.\d+)?(?:px)?$/i.test(trimmed)) return null;
+  const parsed = parseFloat(trimmed);
   return Number.isFinite(parsed) ? Math.round(parsed * 100) / 100 : null;
 }
 
-/** Descobre CSS custom properties declaradas no :root / html das folhas de estilo acessíveis. */
+/**
+ * Descobre CSS custom properties declaradas no :root / html das folhas de estilo acessíveis,
+ * entrando recursivamente em @layer (Tailwind 4), @media ativa e @supports.
+ */
 export function discoverRootCssVariables(): RootToken[] {
   const varMap = new Map<string, string>();
   const rootStyle = window.getComputedStyle(document.documentElement);
@@ -318,6 +409,41 @@ export function discoverRootCssVariables(): RootToken[] {
       const prop = decl[i];
       if (prop.startsWith('--') && !prop.startsWith('--livedesign-')) {
         varMap.set(prop, decl.getPropertyValue(prop).trim());
+      }
+    }
+  };
+
+  const walkRules = (rules: CSSRuleList) => {
+    for (const rule of Array.from(rules)) {
+      if (rule instanceof CSSStyleRule) {
+        const sel = rule.selectorText || '';
+        if (
+          sel.includes(':root') ||
+          sel.includes(':host') ||
+          sel === 'html' ||
+          sel.includes('[data-theme')
+        ) {
+          collectFromStyleDecl(rule.style);
+        }
+      } else if (rule instanceof CSSMediaRule) {
+        try {
+          if (window.matchMedia(rule.conditionText).matches) {
+            walkRules(rule.cssRules);
+          }
+        } catch {
+          walkRules(rule.cssRules);
+        }
+      } else if (rule instanceof CSSSupportsRule) {
+        try {
+          if (CSS.supports(rule.conditionText)) {
+            walkRules(rule.cssRules);
+          }
+        } catch {
+          walkRules(rule.cssRules);
+        }
+      } else if ('cssRules' in rule && (rule as CSSGroupingRule).cssRules) {
+        // Cobre CSSLayerBlockRule (@layer theme/base do Tailwind 4) e outras grouping rules.
+        walkRules((rule as CSSGroupingRule).cssRules);
       }
     }
   };
@@ -333,16 +459,7 @@ export function discoverRootCssVariables(): RootToken[] {
     } catch {
       continue;
     }
-    if (!rules) continue;
-
-    for (const rule of Array.from(rules)) {
-      if (rule instanceof CSSStyleRule) {
-        const sel = rule.selectorText || '';
-        if (sel.includes(':root') || sel === 'html' || sel.includes('[data-theme')) {
-          collectFromStyleDecl(rule.style);
-        }
-      }
-    }
+    if (rules) walkRules(rules);
   }
 
   const tokens: RootToken[] = [];

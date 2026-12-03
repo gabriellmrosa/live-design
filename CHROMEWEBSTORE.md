@@ -47,9 +47,9 @@ English
 | Asset | Dimensions | Status | Filename |
 |-------|-----------|--------|----------|
 | Store Icon [REQUIRED] | 128×128 PNG | ✅ Ready | `public/icons/icon-128.png` |
-| Screenshot 1 [REQUIRED] | 1280×800 | ⬜ Not created | |
-| Screenshot 2 [RECOMMENDED] | 1280×800 | ⬜ Not created | |
-| Screenshot 3 [RECOMMENDED] | 1280×800 | ⬜ Not created | |
+| Screenshot 1 [REQUIRED] | 1280×800 | ✅ Ready | `store-assets/screenshot-1-design.jpg` |
+| Screenshot 2 [RECOMMENDED] | 1280×800 | ✅ Ready | `store-assets/screenshot-2-tokens.jpg` |
+| Screenshot 3 [RECOMMENDED] | 1280×800 | ✅ Ready | `store-assets/screenshot-3-publish.jpg` |
 | Small Promo Tile [RECOMMENDED] | 440×280 | ⬜ Not created | |
 
 ### Screenshot Notes
@@ -104,7 +104,8 @@ https://github.com/gabriellmrosa/live-design
 
 | Version | Date | Changes | Status |
 |---------|------|---------|--------|
-| 0.1.0 | 2026-12-03 | Initial release: floating inspector, Design/Tokens/Changes tabs, HTML/Text copy editor, and Publish patch exporter. | Draft |
+| 0.1.1 | 2026-12-03 | QA hardening: fix double-click inline copy, prevent Tab false diffs, preserve ledger on close, block SVG link navigation, unique selectors, clean URLs, Tailwind 4 @layer/oklch tokens, content-box width, and native dialog top-layer support. | Draft |
+| 0.1.0 | 2026-12-03 | Initial release: floating inspector, Design/Tokens/Changes tabs, HTML/Text copy editor, and Publish patch exporter. | Submitted |
 
 ## Review Notes
 

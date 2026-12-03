@@ -16,10 +16,11 @@ import {
 } from '../lib/change-ledger';
 import {
   discoverRootCssVariables,
-  getElementCopy,
+  getElementHtml,
   isEditableTextElement,
   isOwnElement,
   readComputedSnapshot,
+  resolveHtmlElement,
   resolveSmartSelectionTarget,
 } from '../lib/dom-utils';
 import { PageOverlay } from '../lib/page-overlay';
@@ -35,12 +36,21 @@ import { PublishModal } from './PublishModal';
 import { SegmentedTabs, Switch } from './primitives';
 import { TokensTab } from './TokensTab';
 
-export function FloatingInspector({
-  onRequestClose,
-}: {
-  onRequestClose: () => void;
-}) {
-  const [minimized, setMinimized] = useState(false);
+const PANEL_WIDTH = 288;
+const PANEL_MARGIN = 8;
+
+function clampPanelPos(pos: { x: number; y: number }): { x: number; y: number } {
+  const maxX = Math.max(PANEL_MARGIN, window.innerWidth - PANEL_WIDTH - PANEL_MARGIN);
+  const maxY = Math.max(PANEL_MARGIN, window.innerHeight - 96);
+  return {
+    x: Math.max(PANEL_MARGIN, Math.min(maxX, pos.x)),
+    y: Math.max(PANEL_MARGIN, Math.min(maxY, pos.y)),
+  };
+}
+
+export function FloatingInspector() {
+  // Um único estado de visibilidade evita dessincronia: fechar no ✕ oculta preservando o Change Ledger.
+  const [panelMode, setPanelMode] = useState<'open' | 'minimized' | 'hidden'>('open');
   const [inspecting, setInspecting] = useState(true);
   const [tab, setTab] = useState<InspectorTab>('design');
   const [selectedEl, setSelectedEl] = useState<HTMLElement | null>(null);
@@ -50,38 +60,45 @@ export function FloatingInspector({
   const [publishOpen, setPublishOpen] = useState(false);
 
   // Posição flutuante do painel (canto superior direito por padrão)
-  const [pos, setPos] = useState<{ x: number; y: number }>(() => ({
-    x: Math.max(16, window.innerWidth - 304),
-    y: 16,
-  }));
+  const [pos, setPos] = useState<{ x: number; y: number }>(() =>
+    clampPanelPos({
+      x: Math.max(16, window.innerWidth - 304),
+      y: 16,
+    }),
+  );
 
   const overlayRef = useRef<PageOverlay | null>(null);
   const inlineEditingRef = useRef<HTMLElement | null>(null);
   const dragRef = useRef<{ offsetX: number; offsetY: number } | null>(null);
 
-  // Inicializa o overlay na página e mantém sincronizado com scroll/resize
+  // Inicializa o overlay na página e mantém sincronizado + painel sempre dentro da janela.
   useEffect(() => {
     const overlay = new PageOverlay();
     overlayRef.current = overlay;
 
-    const handleViewportChange = () => overlay.refresh();
-    window.addEventListener('scroll', handleViewportChange, true);
-    window.addEventListener('resize', handleViewportChange);
+    const handleScroll = () => overlay.refresh();
+    const handleResize = () => {
+      overlay.refresh();
+      setPos((prev) => clampPanelPos(prev));
+    };
+
+    window.addEventListener('scroll', handleScroll, true);
+    window.addEventListener('resize', handleResize);
 
     return () => {
-      window.removeEventListener('scroll', handleViewportChange, true);
-      window.removeEventListener('resize', handleViewportChange);
+      window.removeEventListener('scroll', handleScroll, true);
+      window.removeEventListener('resize', handleResize);
       overlay.destroy();
       overlayRef.current = null;
     };
   }, []);
 
-  // Esconde overlay quando minimizado ou modal aberto
+  // Esconde overlay quando oculto, minimizado ou modal aberto.
   useEffect(() => {
-    overlayRef.current?.setVisible(!minimized && !publishOpen);
-  }, [minimized, publishOpen]);
+    overlayRef.current?.setVisible(panelMode === 'open' && !publishOpen);
+  }, [panelMode, publishOpen]);
 
-  // Atualiza snapshot e seleção no overlay
+  // Atualiza snapshot e seleção no overlay.
   const selectElement = useCallback((el: HTMLElement | null) => {
     setSelectedEl(el);
     overlayRef.current?.setSelected(el);
@@ -89,9 +106,9 @@ export function FloatingInspector({
     if (el) setTab('design');
   }, []);
 
-  // Listeners globais do DOM Inspector (hover, clique para selecionar, duplo clique para copy inline)
+  // Listeners globais do DOM Inspector (hover, clique para selecionar, duplo clique para copy inline).
   useEffect(() => {
-    if (minimized || publishOpen || !inspecting) {
+    if (panelMode !== 'open' || publishOpen || !inspecting) {
       overlayRef.current?.setHovered(null);
       return;
     }
@@ -102,9 +119,10 @@ export function FloatingInspector({
         overlayRef.current?.setHovered(null);
         return;
       }
-      if (e.target instanceof HTMLElement) {
+      const htmlEl = resolveHtmlElement(e.target);
+      if (htmlEl) {
         const target = resolveSmartSelectionTarget(
-          e.target,
+          htmlEl,
           e.altKey || e.metaKey || e.ctrlKey,
         );
         overlayRef.current?.setHovered(target);
@@ -113,13 +131,23 @@ export function FloatingInspector({
 
     const onClick = (e: MouseEvent) => {
       if (isOwnElement(e.target)) return;
-      if (inlineEditingRef.current && e.target === inlineEditingRef.current) return;
-      if (!(e.target instanceof HTMLElement)) return;
+      if (
+        inlineEditingRef.current &&
+        e.target instanceof Node &&
+        inlineEditingRef.current.contains(e.target)
+      ) {
+        return;
+      }
 
+      // Sempre bloqueia navegação/ação da página mesmo quando o clique cai num <svg>/<path> dentro de <a>.
       e.preventDefault();
       e.stopPropagation();
+
+      const htmlEl = resolveHtmlElement(e.target);
+      if (!htmlEl) return;
+
       const target = resolveSmartSelectionTarget(
-        e.target,
+        htmlEl,
         e.altKey || e.metaKey || e.ctrlKey,
       );
       selectElement(target);
@@ -127,16 +155,23 @@ export function FloatingInspector({
 
     const onDblClick = (e: MouseEvent) => {
       if (isOwnElement(e.target)) return;
-      if (!(e.target instanceof HTMLElement)) return;
-      if (!isEditableTextElement(e.target)) return;
+      const htmlEl = resolveHtmlElement(e.target);
+      if (!htmlEl) return;
+
+      const target = resolveSmartSelectionTarget(
+        htmlEl,
+        e.altKey || e.metaKey || e.ctrlKey,
+      );
+      if (!isEditableTextElement(target)) return;
 
       e.preventDefault();
       e.stopPropagation();
 
-      const target = e.target;
       selectElement(target);
 
-      // Ativa edição de copy inline direto na página
+      // Captura o HTML original ANTES de editar — assim Esc sem edição não destrói filhos (SVGs/spans)
+      // e qualquer edição real entra corretamente no Change Ledger com beforeHtml preservado.
+      const beforeHtml = getElementHtml(target);
       inlineEditingRef.current = target;
       const prevEditable = target.getAttribute('contenteditable');
       target.setAttribute('contenteditable', 'true');
@@ -150,8 +185,11 @@ export function FloatingInspector({
         } else {
           target.setAttribute('contenteditable', prevEditable);
         }
-        const nextText = getElementCopy(target);
-        setChanges((prev) => applyCopyChange(prev, target, nextText));
+
+        const afterHtml = getElementHtml(target);
+        if (afterHtml !== beforeHtml) {
+          setChanges((prev) => applyCopyChange(prev, target, afterHtml, true, beforeHtml));
+        }
         setSnapshot(readComputedSnapshot(target));
         overlayRef.current?.refresh();
         target.removeEventListener('blur', finishEditing);
@@ -187,20 +225,20 @@ export function FloatingInspector({
       document.removeEventListener('dblclick', onDblClick, true);
       document.removeEventListener('keydown', onKeyDown, true);
     };
-  }, [inspecting, minimized, publishOpen, selectElement]);
+  }, [panelMode, inspecting, publishOpen, selectElement]);
 
-  // Escuta mensagem do service worker (ícone da extensão ou Alt+D) para minimizar/expandir
+  // Escuta mensagem do service worker (ícone da extensão ou Alt+D).
   useEffect(() => {
     const onMessage = (message: { type?: string }) => {
-      if (message?.type === 'LIVEDESIGN_TOGGLE') {
-        setMinimized((prev) => !prev);
-      }
+      if (message?.type !== 'LIVEDESIGN_TOGGLE') return;
+      setPos((prev) => clampPanelPos(prev));
+      setPanelMode((prev) => (prev === 'open' ? 'minimized' : 'open'));
     };
     chrome.runtime.onMessage.addListener(onMessage);
     return () => chrome.runtime.onMessage.removeListener(onMessage);
   }, []);
 
-  // Arrastar o painel pelo header
+  // Arrastar o painel pelo header.
   const handleHeaderDragStart = (e: React.PointerEvent<HTMLDivElement>) => {
     if ((e.target as HTMLElement).closest('button')) return;
     e.preventDefault();
@@ -211,9 +249,12 @@ export function FloatingInspector({
 
     const onMove = (me: PointerEvent) => {
       if (!dragRef.current) return;
-      const nextX = Math.max(8, Math.min(window.innerWidth - 296, me.clientX - dragRef.current.offsetX));
-      const nextY = Math.max(8, Math.min(window.innerHeight - 80, me.clientY - dragRef.current.offsetY));
-      setPos({ x: nextX, y: nextY });
+      setPos(
+        clampPanelPos({
+          x: me.clientX - dragRef.current.offsetX,
+          y: me.clientY - dragRef.current.offsetY,
+        }),
+      );
     };
 
     const onUp = () => {
@@ -226,7 +267,7 @@ export function FloatingInspector({
     window.addEventListener('pointerup', onUp);
   };
 
-  // Handlers de edição que atualizam DOM + Change Ledger + Snapshot + Overlay
+  // Handlers de edição que atualizam DOM + Change Ledger + Snapshot + Overlay.
   const handleStyleChange = useCallback(
     (property: string, value: string) => {
       if (!selectedEl) return;
@@ -261,7 +302,12 @@ export function FloatingInspector({
     (id: string) => {
       setChanges((prev) => revertChange(prev, id));
       setTokens(discoverRootCssVariables());
-      if (selectedEl) setSnapshot(readComputedSnapshot(selectedEl));
+      if (selectedEl && selectedEl.isConnected) {
+        setSnapshot(readComputedSnapshot(selectedEl));
+      } else {
+        setSelectedEl(null);
+        setSnapshot(null);
+      }
       overlayRef.current?.refresh();
     },
     [selectedEl],
@@ -270,20 +316,41 @@ export function FloatingInspector({
   const handleResetAll = useCallback(() => {
     setChanges((prev) => revertAllChanges(prev));
     setTokens(discoverRootCssVariables());
-    if (selectedEl) setSnapshot(readComputedSnapshot(selectedEl));
+    if (selectedEl && selectedEl.isConnected) {
+      setSnapshot(readComputedSnapshot(selectedEl));
+    } else {
+      setSelectedEl(null);
+      setSnapshot(null);
+    }
     overlayRef.current?.refresh();
   }, [selectedEl]);
 
-  if (minimized) {
+  // Isola eventos de teclado dentro do painel para nunca disparar atalhos do site atrás.
+  const stopKeyboardLeak = (e: React.KeyboardEvent) => {
+    e.stopPropagation();
+  };
+
+  if (panelMode === 'hidden') {
+    return null;
+  }
+
+  if (panelMode === 'minimized') {
     return (
-      <div className="ld-root">
+      <div
+        className="ld-root"
+        onKeyDown={stopKeyboardLeak}
+        onKeyUp={stopKeyboardLeak}
+      >
         <button
           type="button"
           className="ld-pill"
           style={{ top: 16, right: 16 }}
           aria-label="Expand LiveDesign"
           title="Expand LiveDesign (Alt+D)"
-          onClick={() => setMinimized(false)}
+          onClick={() => {
+            setPos((prev) => clampPanelPos(prev));
+            setPanelMode('open');
+          }}
         >
           <span className="ld-pill-dot" />
           <span>LiveDesign</span>
@@ -296,7 +363,11 @@ export function FloatingInspector({
   }
 
   return (
-    <div className="ld-root">
+    <div
+      className="ld-root"
+      onKeyDown={stopKeyboardLeak}
+      onKeyUp={stopKeyboardLeak}
+    >
       <aside
         className="ld-panel"
         style={{ left: pos.x, top: pos.y }}
@@ -329,16 +400,16 @@ export function FloatingInspector({
               aria-label="Minimize panel"
               title="Minimize (Alt+D)"
               style={{ marginLeft: 4 }}
-              onClick={() => setMinimized(true)}
+              onClick={() => setPanelMode('minimized')}
             >
               <Minus size={14} />
             </button>
             <button
               type="button"
               className="ld-icon-btn is-quiet"
-              aria-label="Close LiveDesign"
-              title="Close"
-              onClick={onRequestClose}
+              aria-label="Hide LiveDesign"
+              title="Hide (Alt+D to reopen with edits intact)"
+              onClick={() => setPanelMode('hidden')}
             >
               <X size={14} />
             </button>

@@ -1,6 +1,6 @@
 {
   "name": "livedesign-extension",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "type": "module",
   "scripts": {
@@ -8,8 +8,8 @@
     "build:content": "vite build --config vite.content.config.ts",
     "build:background": "vite build --config vite.background.config.ts",
     "build": "npm run generate:icons && npm run build:content && npm run build:background",
-    "package": "npm run build && rm -f livedesign-chrome-store.zip && cd dist && zip -r ../livedesign-chrome-store.zip . -x '*.DS_Store'",
-    "dev": "npm run generate:icons && vite build --config vite.content.config.ts --watch",
+    "package": "npm run typecheck && npm run build && rm -f livedesign-chrome-store.zip && cd dist && zip -r ../livedesign-chrome-store.zip . -x '*.DS_Store'",
+    "dev": "npm run build && LIVEDESIGN_WATCH=1 vite build --config vite.content.config.ts --watch",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

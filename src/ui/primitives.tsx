@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { isValidCssColor, resolveAnyColorToHex } from '../lib/dom-utils';
 
 interface SegmentedOption<T extends string> {
   value: T;
@@ -69,15 +70,27 @@ export function Switch({
   );
 }
 
+/** Faz parse estrito de número (aceita vírgula decimal e sufixo opcional `px`; recusa `%`/`rem`/texto). */
+function parseStrictPxInput(raw: string): number | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (!/^-?\d+(?:[.,]\d+)?(?:\s*px)?$/i.test(trimmed)) return null;
+  const normalized = trimmed.replace(/\s*px$/i, '').replace(',', '.');
+  const parsed = Number(normalized);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
 /**
  * Campo numérico compacto estilo Figma:
- * - Digita valor e aplica em Enter/blur
- * - Setas ↑/↓ ajustam por `step` (Shift: 10×)
+ * - Só aplica mudança quando o usuário realmente edita (Tab/blur sem edição não cria diff falso)
+ * - Aceita vírgula decimal e recusa unidades incompatíveis (% / rem) sem converter calado
+ * - Setas ↑/↓ partem de `fallbackValue` quando o campo está vazio (ex.: Auto/None)
  * - Arrastar horizontalmente no prefixo faz scrub suave ao vivo
  */
 export function NumberField({
   prefix,
   value,
+  fallbackValue = 0,
   unit = 'px',
   step = 1,
   min,
@@ -87,6 +100,7 @@ export function NumberField({
 }: {
   prefix: string;
   value: number | null;
+  fallbackValue?: number;
   unit?: string;
   step?: number;
   min?: number;
@@ -95,47 +109,60 @@ export function NumberField({
   onChange: (next: number) => void;
 }) {
   const [draft, setDraft] = useState(value === null ? '' : String(value));
+  const dirtyRef = useRef(false);
   const scrubbingRef = useRef<{ startX: number; startVal: number } | null>(null);
 
   useEffect(() => {
     setDraft(value === null ? '' : String(value));
+    dirtyRef.current = false;
   }, [value]);
 
   const clampAndCommit = (raw: number) => {
     const clamped = min !== undefined ? Math.max(min, raw) : raw;
     const rounded = Math.round(clamped * 100) / 100;
+    if (value !== null && rounded === value) return;
     onChange(rounded);
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
       e.preventDefault();
-      const base = parseFloat(draft);
-      const current = Number.isFinite(base) ? base : 0;
+      const parsedDraft = parseStrictPxInput(draft);
+      const current = parsedDraft ?? value ?? fallbackValue;
       const delta = (e.key === 'ArrowUp' ? 1 : -1) * step * (e.shiftKey ? 10 : 1);
+      dirtyRef.current = false;
       clampAndCommit(current + delta);
     } else if (e.key === 'Enter') {
+      e.currentTarget.blur();
+    } else if (e.key === 'Escape') {
+      dirtyRef.current = false;
+      setDraft(value === null ? '' : String(value));
       e.currentTarget.blur();
     }
   };
 
   const handleBlur = () => {
-    const parsed = parseFloat(draft);
-    if (Number.isFinite(parsed)) {
+    if (!dirtyRef.current) return;
+    dirtyRef.current = false;
+
+    const parsed = parseStrictPxInput(draft);
+    if (parsed !== null) {
       clampAndCommit(parsed);
     } else {
+      // Recusa valor inválido ou unidade não suportada restaurando o valor anterior.
       setDraft(value === null ? '' : String(value));
     }
   };
 
   const handleScrubStart = (e: React.PointerEvent<HTMLSpanElement>) => {
     e.preventDefault();
-    const startVal = value ?? 0;
+    const startVal = value ?? fallbackValue;
     scrubbingRef.current = { startX: e.clientX, startVal };
 
     const onMove = (moveEvent: PointerEvent) => {
       if (!scrubbingRef.current) return;
       const dx = moveEvent.clientX - scrubbingRef.current.startX;
+      if (dx === 0) return;
       const factor = moveEvent.shiftKey ? 10 : 1;
       clampAndCommit(scrubbingRef.current.startVal + Math.round(dx / 2) * step * factor);
     };
@@ -166,7 +193,10 @@ export function NumberField({
         aria-label={ariaLabel}
         placeholder={placeholder}
         value={draft}
-        onChange={(e) => setDraft(e.target.value)}
+        onChange={(e) => {
+          dirtyRef.current = true;
+          setDraft(e.target.value);
+        }}
         onKeyDown={handleKeyDown}
         onBlur={handleBlur}
       />
@@ -182,14 +212,31 @@ export function ColorField({
 }: {
   value: string;
   ariaLabel: string;
-  onChange: (nextHex: string) => void;
+  onChange: (nextColor: string) => void;
 }) {
-  const safeHex = /^#[0-9a-f]{6}$/i.test(value) ? value : '#ffffff';
+  const safeHex = resolveAnyColorToHex(value) ?? '#ffffff';
   const [draft, setDraft] = useState(value);
+  const dirtyRef = useRef(false);
 
   useEffect(() => {
     setDraft(value);
+    dirtyRef.current = false;
   }, [value]);
+
+  const commitDraft = () => {
+    if (!dirtyRef.current) return;
+    dirtyRef.current = false;
+
+    const trimmed = draft.trim();
+    if (!trimmed || !isValidCssColor(trimmed)) {
+      // Recusa strings inválidas (ex.: "banana") restaurando o valor anterior.
+      setDraft(value);
+      return;
+    }
+    if (trimmed !== value) {
+      onChange(trimmed);
+    }
+  };
 
   return (
     <div className="ld-color-field">
@@ -207,13 +254,18 @@ export function ColorField({
         className="ld-num-input"
         aria-label={`${ariaLabel} value`}
         value={draft}
-        onChange={(e) => setDraft(e.target.value)}
-        onBlur={() => {
-          const trimmed = draft.trim();
-          if (trimmed && trimmed !== value) onChange(trimmed);
+        onChange={(e) => {
+          dirtyRef.current = true;
+          setDraft(e.target.value);
         }}
+        onBlur={commitDraft}
         onKeyDown={(e) => {
           if (e.key === 'Enter') e.currentTarget.blur();
+          else if (e.key === 'Escape') {
+            dirtyRef.current = false;
+            setDraft(value);
+            e.currentTarget.blur();
+          }
         }}
       />
     </div>

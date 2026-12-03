@@ -12,7 +12,8 @@ export default defineConfig({
   },
   build: {
     outDir: 'dist',
-    emptyOutDir: true,
+    // Em modo watch (npm run dev), não limpa dist/ para preservar background.js.
+    emptyOutDir: process.env.LIVEDESIGN_WATCH !== '1',
     cssCodeSplit: false,
     lib: {
       entry: resolve(__dirname, 'src/content/index.tsx'),

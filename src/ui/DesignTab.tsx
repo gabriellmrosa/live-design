@@ -18,12 +18,15 @@ import type { ComputedSnapshot } from '../lib/types';
 import { ColorField, NumberField, SegmentedTabs } from './primitives';
 
 const WEIGHT_OPTIONS = [
+  { value: '100', label: 'Thin (100)' },
+  { value: '200', label: 'Extralight (200)' },
   { value: '300', label: 'Light (300)' },
   { value: '400', label: 'Regular (400)' },
   { value: '500', label: 'Medium (500)' },
   { value: '600', label: 'Semibold (600)' },
   { value: '700', label: 'Bold (700)' },
   { value: '800', label: 'Extrabold (800)' },
+  { value: '900', label: 'Black (900)' },
 ];
 
 export function DesignTab({
@@ -143,6 +146,7 @@ export function DesignTab({
               prefix="↕"
               ariaLabel="Line height"
               value={parseNumericCss(snapshot.lineHeight)}
+              fallbackValue={Math.round((parseNumericCss(snapshot.fontSize) ?? 16) * 1.4)}
               min={8}
               onChange={(v) => onStyleChange('line-height', `${v}px`)}
             />
@@ -197,8 +201,17 @@ export function DesignTab({
               prefix="W"
               ariaLabel="Width"
               value={parseNumericCss(snapshot.width)}
+              fallbackValue={parseNumericCss(snapshot.width) ?? 200}
               min={0}
-              onChange={(v) => onStyleChange('width', `${v}px`)}
+              onChange={(v) => {
+                // Em content-box, o CSS width não inclui padding+border; desconta para a caixa
+                // ficar exatamente na largura visual pedida pelo usuário.
+                const cssWidth =
+                  snapshot.boxSizing === 'content-box'
+                    ? Math.max(0, Math.round((v - snapshot.horizontalExtras) * 100) / 100)
+                    : v;
+                onStyleChange('width', `${cssWidth}px`);
+              }}
             />
           </div>
           <div>
@@ -207,6 +220,7 @@ export function DesignTab({
               prefix="Max"
               ariaLabel="Max width"
               value={parseNumericCss(snapshot.maxWidth)}
+              fallbackValue={parseNumericCss(snapshot.width) ?? 320}
               min={0}
               placeholder="None"
               onChange={(v) => onStyleChange('max-width', `${v}px`)}

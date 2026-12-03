@@ -1,3 +1,4 @@
+import { getCleanPageUrl } from './dom-utils';
 import type {
   ChangeRecord,
   CopyChangeRecord,
@@ -11,13 +12,30 @@ export interface PublishOptions {
   repo?: string;
 }
 
+/** Gera uma fence Markdown maior que qualquer sequência de crases presente no conteúdo. */
+function makeSafeFence(content: string): string {
+  const matches = content.match(/`+/g);
+  const maxLen = matches ? Math.max(...matches.map((m) => m.length)) : 0;
+  return '`'.repeat(Math.max(3, maxLen + 1));
+}
+
+/** Formata strings multi-linha em bloco diff prefixando cada linha com - / +. */
+function formatDiffLines(before: string, after: string): string[] {
+  const beforeLines = before.split(/\r?\n/).map((line) => `- ${line}`);
+  const afterLines = after.split(/\r?\n/).map((line) => `+ ${line}`);
+  return [...beforeLines, ...afterLines];
+}
+
 /** Gera o handoff estruturado ("Publish") para colar na LLM/IDE e abrir PR. */
 export function buildPublishPayload(
   changes: ChangeRecord[],
   format: ExportFormat,
   options?: PublishOptions,
 ): string {
-  const url = window.location.href;
+  const fallbackUrl = getCleanPageUrl();
+  const uniqueUrls = Array.from(new Set(changes.map((c) => c.pageUrl).filter(Boolean)));
+  const primaryUrl = uniqueUrls[0] ?? fallbackUrl;
+  const hasMultipleRoutes = uniqueUrls.length > 1;
   const viewport = `${window.innerWidth}x${window.innerHeight}`;
   const repo = options?.repo?.trim() || undefined;
 
@@ -29,16 +47,19 @@ export function buildPublishPayload(
     return JSON.stringify(
       {
         tool: 'LiveDesign',
-        url,
+        url: primaryUrl,
+        ...(hasMultipleRoutes ? { pages: uniqueUrls } : {}),
         ...(repo ? { repository: repo } : {}),
         viewport,
         exportedAt: new Date().toISOString(),
         tokens: tokenChanges.map((t) => ({
+          page: t.pageUrl,
           variable: t.tokenName,
           before: t.before,
           after: t.after,
         })),
         elements: groupElementChanges(styleChanges, copyChanges).map((g) => ({
+          page: g.pageUrl,
           selector: g.selector,
           tag: g.tag,
           testId: g.testId,
@@ -50,7 +71,13 @@ export function buildPublishPayload(
             before: s.beforeComputed,
             after: s.after,
           })),
-          copy: g.copy ? { before: g.copy.before, after: g.copy.after } : undefined,
+          copy: g.copy
+            ? {
+                isHtml: Boolean(g.copy.isHtml),
+                before: g.copy.before,
+                after: g.copy.after,
+              }
+            : undefined,
         })),
       },
       null,
@@ -64,7 +91,7 @@ export function buildPublishPayload(
     '',
     `Apply the exact visual, token, and copy adjustments below to the source codebase (prefer existing CSS variables, Tailwind classes, or component styles instead of inline styles). Do not redesign or modify unrelated elements. When done, summarize the diff and prepare a PR.`,
     '',
-    `- **Page:** ${url}`,
+    `- **Page:** ${primaryUrl}`,
     ...(repo ? [`- **Repository:** ${repo}`] : []),
     `- **Viewport:** ${viewport}`,
     `- **Total edits:** ${changes.length}`,
@@ -72,13 +99,14 @@ export function buildPublishPayload(
   ];
 
   if (tokenChanges.length > 0) {
+    const tokenDiffBody = tokenChanges
+      .flatMap((t) => [`- ${t.tokenName}: ${t.before};`, `+ ${t.tokenName}: ${t.after};`])
+      .join('\n');
+    const fence = makeSafeFence(tokenDiffBody);
     lines.push('## Design Tokens (`:root`)', '');
-    lines.push('```diff');
-    for (const t of tokenChanges) {
-      lines.push(`- ${t.tokenName}: ${t.before};`);
-      lines.push(`+ ${t.tokenName}: ${t.after};`);
-    }
-    lines.push('```', '');
+    lines.push(`${fence}diff`);
+    lines.push(tokenDiffBody);
+    lines.push(fence, '');
   }
 
   const grouped = groupElementChanges(styleChanges, copyChanges);
@@ -86,6 +114,7 @@ export function buildPublishPayload(
     lines.push('## Element Adjustments', '');
     grouped.forEach((group, idx) => {
       lines.push(`### ${idx + 1}. \`${group.selector}\``);
+      if (hasMultipleRoutes) lines.push(`- **Page:** ${group.pageUrl}`);
       if (group.testId) lines.push(`- **data-testid:** \`${group.testId}\``);
       if (group.classes.length > 0) {
         lines.push(`- **Classes:** \`${group.classes.join(' ')}\``);
@@ -98,19 +127,21 @@ export function buildPublishPayload(
       }
 
       if (group.styles.length > 0) {
-        lines.push('', '```diff');
-        for (const s of group.styles) {
-          lines.push(`- ${s.property}: ${s.beforeComputed};`);
-          lines.push(`+ ${s.property}: ${s.after};`);
-        }
-        lines.push('```');
+        const styleDiff = group.styles
+          .flatMap((s) => [`- ${s.property}: ${s.beforeComputed};`, `+ ${s.property}: ${s.after};`])
+          .join('\n');
+        const fence = makeSafeFence(styleDiff);
+        lines.push('', `${fence}diff`);
+        lines.push(styleDiff);
+        lines.push(fence);
       }
 
       if (group.copy) {
-        lines.push('', group.copy.isHtml ? '**Copy (HTML):**' : '**Copy:**', '```diff');
-        lines.push(`- ${group.copy.before}`);
-        lines.push(`+ ${group.copy.after}`);
-        lines.push('```');
+        const copyDiff = formatDiffLines(group.copy.before, group.copy.after).join('\n');
+        const fence = makeSafeFence(copyDiff);
+        lines.push('', group.copy.isHtml ? '**Copy (HTML):**' : '**Copy:**', `${fence}diff`);
+        lines.push(copyDiff);
+        lines.push(fence);
       }
 
       lines.push('');
@@ -121,6 +152,7 @@ export function buildPublishPayload(
 }
 
 interface GroupedElement {
+  pageUrl: string;
   selector: string;
   tag: string;
   testId: string | null;
@@ -137,10 +169,11 @@ function groupElementChanges(
 ): GroupedElement[] {
   const map = new Map<HTMLElement, GroupedElement>();
 
-  const ensure = (el: HTMLElement, ctx: StyleChangeRecord['context']) => {
+  const ensure = (el: HTMLElement, pageUrl: string, ctx: StyleChangeRecord['context']) => {
     let group = map.get(el);
     if (!group) {
       group = {
+        pageUrl,
         selector: ctx.selector,
         tag: ctx.tag,
         testId: ctx.testId,
@@ -156,10 +189,10 @@ function groupElementChanges(
   };
 
   for (const s of styles) {
-    ensure(s.element, s.context).styles.push(s);
+    ensure(s.element, s.pageUrl, s.context).styles.push(s);
   }
   for (const c of copies) {
-    ensure(c.element, c.context).copy = c;
+    ensure(c.element, c.pageUrl, c.context).copy = c;
   }
 
   return Array.from(map.values());

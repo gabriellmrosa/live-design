@@ -1,7 +1,9 @@
 import {
   extractElementContext,
+  getCleanPageUrl,
   getElementCopy,
   getElementHtml,
+  resolveAnyColorToHex,
   setElementCopy,
   setElementHtml,
 } from './dom-utils';
@@ -25,6 +27,19 @@ function getElementSessionId(el: HTMLElement): number {
   return id;
 }
 
+/** Compara dois valores CSS normalizando cores (evita diff falso entre rgb(0, 0, 0) e #000000). */
+function areCssValuesEquivalent(a: string, b: string): boolean {
+  const normA = a.trim().toLowerCase();
+  const normB = b.trim().toLowerCase();
+  if (normA === normB) return true;
+
+  const hexA = resolveAnyColorToHex(normA);
+  const hexB = resolveAnyColorToHex(normB);
+  if (hexA && hexB && hexA === hexB) return true;
+
+  return false;
+}
+
 /** Aplica uma mudança de estilo inline no elemento e retorna a lista atualizada de mudanças. */
 export function applyStyleChange(
   changes: ChangeRecord[],
@@ -39,14 +54,16 @@ export function applyStyleChange(
   const beforeComputed =
     existing?.beforeComputed ?? window.getComputedStyle(el).getPropertyValue(property).trim();
   const beforeInline = existing?.beforeInline ?? el.style.getPropertyValue(property);
+  const beforeInlinePriority =
+    existing?.beforeInlinePriority ?? el.style.getPropertyPriority(property);
 
   // Aplica no DOM ao vivo com prioridade importante para vencer utilitários como Tailwind.
   el.style.setProperty(property, nextValue, 'important');
 
-  // Se o valor voltou ao original, restaura o inline anterior e remove do ledger.
-  if (nextValue.trim() === beforeComputed.trim()) {
+  // Se o valor voltou ao original (comparando cores normalizadas), restaura inline + prioridade.
+  if (areCssValuesEquivalent(nextValue, beforeComputed)) {
     if (beforeInline) {
-      el.style.setProperty(property, beforeInline);
+      el.style.setProperty(property, beforeInline, beforeInlinePriority);
     } else {
       el.style.removeProperty(property);
     }
@@ -56,11 +73,13 @@ export function applyStyleChange(
   const record: StyleChangeRecord = {
     id: recordId,
     kind: 'style',
+    pageUrl: existing?.pageUrl ?? getCleanPageUrl(),
     element: el,
     context: extractElementContext(el),
     property,
     beforeComputed,
     beforeInline,
+    beforeInlinePriority,
     after: nextValue,
     timestamp: Date.now(),
   };
@@ -71,36 +90,52 @@ export function applyStyleChange(
   return [...changes, record];
 }
 
-/** Aplica uma mudança de copy (texto puro ou innerHTML) no elemento e retorna o ledger atualizado. */
+/**
+ * Aplica uma mudança de copy (texto puro ou innerHTML) no elemento e retorna o ledger atualizado.
+ * Sempre preserva `beforeHtml` original para desfazer com formatação intacta.
+ * `explicitBeforeHtml` permite registrar edições feitas inline via contentEditable antes do blur.
+ */
 export function applyCopyChange(
   changes: ChangeRecord[],
   el: HTMLElement,
   nextValue: string,
   isHtml = false,
+  explicitBeforeHtml?: string,
 ): ChangeRecord[] {
   const elId = getElementSessionId(el);
   const recordId = `copy:${elId}`;
   const existing = changes.find((c): c is CopyChangeRecord => c.id === recordId);
 
-  const before = existing?.before ?? (isHtml ? getElementHtml(el) : getElementCopy(el));
+  const beforeHtml = existing?.beforeHtml ?? explicitBeforeHtml ?? getElementHtml(el);
+  const before = existing?.before ?? (isHtml ? beforeHtml : getElementCopy(el));
   const effectiveIsHtml = existing?.isHtml ?? isHtml;
 
-  if (isHtml) {
-    setElementHtml(el, nextValue);
-  } else {
-    setElementCopy(el, nextValue);
+  // Quando veio de edição inline (explicitBeforeHtml), o DOM já possui o novo HTML.
+  if (explicitBeforeHtml === undefined) {
+    if (isHtml) {
+      setElementHtml(el, nextValue);
+    } else {
+      setElementCopy(el, nextValue);
+    }
   }
 
-  if (nextValue === before) {
+  const revertedToOriginal = isHtml
+    ? nextValue === beforeHtml
+    : nextValue === before && el.innerHTML === beforeHtml;
+
+  if (revertedToOriginal) {
+    setElementHtml(el, beforeHtml);
     return changes.filter((c) => c.id !== recordId);
   }
 
   const record: CopyChangeRecord = {
     id: recordId,
     kind: 'copy',
+    pageUrl: existing?.pageUrl ?? getCleanPageUrl(),
     element: el,
     context: extractElementContext(el),
     before,
+    beforeHtml,
     after: nextValue,
     isHtml: effectiveIsHtml || isHtml,
     timestamp: Date.now(),
@@ -125,12 +160,14 @@ export function applyTokenChange(
   const before =
     existing?.before ?? window.getComputedStyle(root).getPropertyValue(tokenName).trim();
   const beforeInline = existing?.beforeInline ?? root.style.getPropertyValue(tokenName);
+  const beforeInlinePriority =
+    existing?.beforeInlinePriority ?? root.style.getPropertyPriority(tokenName);
 
   root.style.setProperty(tokenName, nextValue);
 
-  if (nextValue.trim() === before.trim()) {
+  if (areCssValuesEquivalent(nextValue, before)) {
     if (beforeInline) {
-      root.style.setProperty(tokenName, beforeInline);
+      root.style.setProperty(tokenName, beforeInline, beforeInlinePriority);
     } else {
       root.style.removeProperty(tokenName);
     }
@@ -140,9 +177,11 @@ export function applyTokenChange(
   const record: TokenChangeRecord = {
     id: recordId,
     kind: 'token',
+    pageUrl: existing?.pageUrl ?? getCleanPageUrl(),
     tokenName,
     before,
     beforeInline,
+    beforeInlinePriority,
     after: nextValue,
     timestamp: Date.now(),
   };
@@ -153,27 +192,48 @@ export function applyTokenChange(
   return [...changes, record];
 }
 
+function resolveStyleTargetElement(target: StyleChangeRecord): HTMLElement | null {
+  if (target.element.isConnected) return target.element;
+  // Se um ancestral teve innerHTML restaurado, re-localiza o filho recriado pelo seletor único.
+  try {
+    return document.querySelector<HTMLElement>(target.context.selector);
+  } catch {
+    return null;
+  }
+}
+
 /** Desfaz uma alteração específica no DOM real e remove do ledger. */
 export function revertChange(changes: ChangeRecord[], id: string): ChangeRecord[] {
   const target = changes.find((c) => c.id === id);
   if (!target) return changes;
 
   if (target.kind === 'style') {
-    if (target.beforeInline) {
-      target.element.style.setProperty(target.property, target.beforeInline);
-    } else {
-      target.element.style.removeProperty(target.property);
+    const el = resolveStyleTargetElement(target);
+    if (el) {
+      if (target.beforeInline) {
+        el.style.setProperty(target.property, target.beforeInline, target.beforeInlinePriority);
+      } else {
+        el.style.removeProperty(target.property);
+      }
     }
   } else if (target.kind === 'copy') {
-    if (target.isHtml) {
-      setElementHtml(target.element, target.before);
-    } else {
-      setElementCopy(target.element, target.before);
+    // Sempre restaura o innerHTML original (devolve negrito/itálico/spans mesmo após edição em modo Text).
+    const el = target.element.isConnected
+      ? target.element
+      : (() => {
+          try {
+            return document.querySelector<HTMLElement>(target.context.selector);
+          } catch {
+            return null;
+          }
+        })();
+    if (el) {
+      setElementHtml(el, target.beforeHtml);
     }
   } else if (target.kind === 'token') {
     const root = document.documentElement;
     if (target.beforeInline) {
-      root.style.setProperty(target.tokenName, target.beforeInline);
+      root.style.setProperty(target.tokenName, target.beforeInline, target.beforeInlinePriority);
     } else {
       root.style.removeProperty(target.tokenName);
     }
@@ -182,11 +242,17 @@ export function revertChange(changes: ChangeRecord[], id: string): ChangeRecord[
   return changes.filter((c) => c.id !== id);
 }
 
-/** Desfaz todas as alterações na ordem inversa. */
+/**
+ * Desfaz todas as alterações sem deixar resíduos.
+ * Reverte copy primeiro (restaurando a árvore DOM original) e depois estilos (alcançando filhos recriados).
+ */
 export function revertAllChanges(changes: ChangeRecord[]): ChangeRecord[] {
   let current = changes;
-  for (let i = changes.length - 1; i >= 0; i--) {
-    current = revertChange(current, changes[i].id);
+  const copyIds = changes.filter((c) => c.kind === 'copy').map((c) => c.id).reverse();
+  const restIds = changes.filter((c) => c.kind !== 'copy').map((c) => c.id).reverse();
+
+  for (const id of [...copyIds, ...restIds]) {
+    current = revertChange(current, id);
   }
   return [];
 }

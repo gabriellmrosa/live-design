@@ -24,6 +24,8 @@ export interface ComputedSnapshot {
   width: string;
   maxWidth: string;
   height: string;
+  boxSizing: string;
+  horizontalExtras: number; // padding L/R + border L/R para compensar content-box
   display: string;
   gap: string;
   borderRadius: string;
@@ -51,11 +53,13 @@ export type ChangeKind = 'style' | 'copy' | 'token';
 export interface StyleChangeRecord {
   id: string;
   kind: 'style';
+  pageUrl: string;
   element: HTMLElement;
   context: ElementContext;
   property: string; // CSS kebab-case, ex: 'font-size'
   beforeComputed: string;
   beforeInline: string;
+  beforeInlinePriority: string;
   after: string;
   timestamp: number;
 }
@@ -63,9 +67,11 @@ export interface StyleChangeRecord {
 export interface CopyChangeRecord {
   id: string;
   kind: 'copy';
+  pageUrl: string;
   element: HTMLElement;
   context: ElementContext;
-  before: string;
+  before: string; // Texto ou HTML para exibir no diff
+  beforeHtml: string; // Sempre guarda o innerHTML original para Undo/Reset fiel
   after: string;
   isHtml?: boolean;
   timestamp: number;
@@ -74,9 +80,11 @@ export interface CopyChangeRecord {
 export interface TokenChangeRecord {
   id: string;
   kind: 'token';
+  pageUrl: string;
   tokenName: string; // ex: '--color-primary'
   before: string;
   beforeInline: string;
+  beforeInlinePriority: string;
   after: string;
   timestamp: number;
 }
