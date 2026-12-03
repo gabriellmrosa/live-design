@@ -14,6 +14,7 @@
   <img src="https://img.shields.io/badge/TypeScript-5-1c1c1e?style=flat-square&logo=typescript&logoColor=f4f4f6" alt="TypeScript" />
   <img src="https://img.shields.io/badge/CSS%20Isolation-Shadow%20DOM-1c1c1e?style=flat-square" alt="Shadow DOM" />
   <img src="https://img.shields.io/badge/Backend-None%20(100%25%20Local)-1c1c1e?style=flat-square" alt="100% Local" />
+  <img src="https://img.shields.io/badge/License-MIT-1c1c1e?style=flat-square" alt="MIT License" />
 </p>
 
 ---
