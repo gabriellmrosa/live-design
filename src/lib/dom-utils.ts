@@ -307,27 +307,85 @@ export function isEditableTextElement(el: HTMLElement): boolean {
   return el.children.length === 0 && (el.textContent?.trim().length ?? 0) > 0;
 }
 
-/** Extrai o texto atual preservando espaços finais (textContent em folhas evita colapso do innerText). */
+/** Coleta todos os TextNodes descendentes fora do DOM da extensão (para edição React-safe). */
+export function collectSiteTextNodes(el: HTMLElement): Text[] {
+  const result: Text[] = [];
+  const walk = (node: Node) => {
+    if (isOwnElement(node)) return;
+    if (node.nodeType === Node.TEXT_NODE) {
+      result.push(node as Text);
+      return;
+    }
+    for (const child of Array.from(node.childNodes)) {
+      walk(child);
+    }
+  };
+  walk(el);
+  return result;
+}
+
+/** Extrai o texto atual ignorando nós da própria extensão (#livedesign-root em <dialog>). */
 export function getElementCopy(el: HTMLElement): string {
-  if (el.children.length === 0) {
-    return el.textContent ?? '';
+  const hasOwnHost = Boolean(el.querySelector?.(`#${ROOT_HOST_ID}, #${OVERLAY_HOST_ID}`));
+  if (!hasOwnHost) {
+    if (el.children.length === 0) {
+      return el.textContent ?? '';
+    }
+    return el.innerText ?? el.textContent ?? '';
   }
-  return el.innerText ?? el.textContent ?? '';
+  return collectSiteTextNodes(el)
+    .map((n) => n.nodeValue ?? '')
+    .join('');
 }
 
-/** Extrai o innerHTML do elemento para edição preservando <span>/<strong>/<a>. */
+/** Extrai o innerHTML do elemento excluindo nós da própria extensão (#livedesign-root). */
 export function getElementHtml(el: HTMLElement): string {
-  return el.innerHTML;
+  const hasOwnHost = Boolean(el.querySelector?.(`#${ROOT_HOST_ID}, #${OVERLAY_HOST_ID}`));
+  if (!hasOwnHost) return el.innerHTML;
+  const clone = el.cloneNode(true) as HTMLElement;
+  clone.querySelectorAll(`#${ROOT_HOST_ID}, #${OVERLAY_HOST_ID}`).forEach((n) => n.remove());
+  return clone.innerHTML;
 }
 
-/** Atualiza o innerHTML do elemento. */
+/** Atualiza o innerHTML preservando #livedesign-root se ele estiver montado dentro de um <dialog>. */
 export function setElementHtml(el: HTMLElement, nextHtml: string): void {
-  el.innerHTML = nextHtml;
+  const ownHost = el.querySelector<HTMLElement>(`#${ROOT_HOST_ID}`);
+  if (!ownHost) {
+    el.innerHTML = nextHtml;
+    return;
+  }
+  // Remove apenas os nós do site, mantendo o host da extensão montado e focado.
+  for (const child of Array.from(el.childNodes)) {
+    if (!isOwnElement(child)) {
+      child.remove();
+    }
+  }
+  const tpl = document.createElement('template');
+  tpl.innerHTML = nextHtml;
+  el.insertBefore(tpl.content, ownHost);
 }
 
-/** Substitui o texto inteiro no modo Text (o beforeHtml fica salvo no ledger para Undo fiel). */
+/**
+ * Atualiza o texto in-place nos TextNodes existentes sem destruir elementos filhos.
+ * Preserva as referências de nós do React Fiber (evita crash NotFoundError em páginas React).
+ */
 export function setElementCopy(el: HTMLElement, nextText: string): void {
-  el.textContent = nextText;
+  const textNodes = collectSiteTextNodes(el);
+  if (textNodes.length > 0) {
+    textNodes[0].nodeValue = nextText;
+    for (let i = 1; i < textNodes.length; i++) {
+      textNodes[i].nodeValue = '';
+    }
+    return;
+  }
+  // Se não havia nenhum TextNode (elemento vazio), cria um antes de #livedesign-root se existir.
+  const ownHost = el.querySelector<HTMLElement>(`#${ROOT_HOST_ID}`);
+  const textNode = document.createTextNode(nextText);
+  if (ownHost) {
+    el.insertBefore(textNode, ownHost);
+  } else {
+    el.appendChild(textNode);
+  }
 }
 
 /** Extrai contexto rico do elemento para o Change Ledger e export de patch. */
@@ -378,11 +436,14 @@ export function detectBoxAlign(
     (pDisplay === 'flex' || pDisplay === 'inline-flex') &&
     parentCs.flexDirection.startsWith('column')
   ) {
-    const raw = cs.alignSelf === 'auto' ? parentCs.alignItems : cs.alignSelf;
+    const raw = (cs.alignSelf === 'auto' ? parentCs.alignItems : cs.alignSelf).trim();
+    const ml = parseFloat(cs.marginLeft) || 0;
+    const mr = parseFloat(cs.marginRight) || 0;
+    const hasAutoCenter = ml > 4 && mr > 4 && Math.abs(ml - mr) <= 4;
     const boxAlign: BoxAlign =
-      raw === 'center'
+      hasAutoCenter || raw === 'center'
         ? 'center'
-        : raw === 'flex-end' || raw === 'end' || raw === 'self-end'
+        : raw.endsWith('end') || raw === 'right'
           ? 'right'
           : 'left';
     return { boxAlign, canAlignBox: hasHorizontalRoom, parentLayout: 'flex-col' };

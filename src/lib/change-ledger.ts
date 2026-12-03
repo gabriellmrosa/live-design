@@ -1,9 +1,12 @@
 import {
+  collectSiteTextNodes,
   extractElementContext,
   getCleanPageUrl,
   getElementCopy,
   getElementHtml,
+  OVERLAY_HOST_ID,
   resolveAnyColorToRgba,
+  ROOT_HOST_ID,
   setElementCopy,
   setElementHtml,
 } from './dom-utils';
@@ -12,6 +15,7 @@ import type {
   CopyChangeRecord,
   RemoveChangeRecord,
   StyleChangeRecord,
+  TextNodeSnapshot,
   TokenChangeRecord,
 } from './types';
 
@@ -48,19 +52,41 @@ function areCssValuesEquivalent(a: string, b: string): boolean {
   return false;
 }
 
+/** Aplica múltiplas propriedades de estilo lendo todos os valores computados ANTES da primeira mutação. */
+export function applyMultiStyleChanges(
+  changes: ChangeRecord[],
+  el: HTMLElement,
+  entries: Array<{ property: string; value: string }>,
+): ChangeRecord[] {
+  const cs = window.getComputedStyle(el);
+  const preComputed = new Map<string, string>();
+  for (const { property } of entries) {
+    preComputed.set(property, cs.getPropertyValue(property).trim());
+  }
+
+  let next = changes;
+  for (const { property, value } of entries) {
+    next = applyStyleChange(next, el, property, value, preComputed.get(property));
+  }
+  return next;
+}
+
 /** Aplica uma mudança de estilo inline no elemento e retorna a lista atualizada de mudanças. */
 export function applyStyleChange(
   changes: ChangeRecord[],
   el: HTMLElement,
   property: string,
   nextValue: string,
+  preReadBeforeComputed?: string,
 ): ChangeRecord[] {
   const elId = getElementSessionId(el);
   const recordId = `style:${elId}:${property}`;
   const existing = changes.find((c): c is StyleChangeRecord => c.id === recordId);
 
   const beforeComputed =
-    existing?.beforeComputed ?? window.getComputedStyle(el).getPropertyValue(property).trim();
+    existing?.beforeComputed ??
+    preReadBeforeComputed ??
+    window.getComputedStyle(el).getPropertyValue(property).trim();
   const beforeInline = existing?.beforeInline ?? el.style.getPropertyValue(property);
   const beforeInlinePriority =
     existing?.beforeInlinePriority ?? el.style.getPropertyPriority(property);
@@ -99,9 +125,65 @@ export function applyStyleChange(
 }
 
 /**
- * Aplica uma mudança de copy (texto puro ou innerHTML) no elemento e retorna o ledger atualizado.
- * Sempre preserva `beforeHtml` original para desfazer com formatação intacta.
- * `explicitBeforeHtml` permite registrar edições feitas inline via contentEditable antes do blur.
+ * Retorna o innerHTML limpo de um elemento, removendo o painel da extensão e desfazendo
+ * estilos/remoções temporários do LiveDesign em descendentes para o `before` do patch sair fiel.
+ */
+function getCleanOriginalHtml(el: HTMLElement, changes: ChangeRecord[]): string {
+  const clone = el.cloneNode(true) as HTMLElement;
+
+  const findCloneNode = (targetDescendant: HTMLElement): HTMLElement | null => {
+    const path: number[] = [];
+    let cur: Node | null = targetDescendant;
+    while (cur && cur !== el) {
+      const parent: Node | null = cur.parentNode;
+      if (!parent) return null;
+      path.unshift(Array.from(parent.childNodes).indexOf(cur as ChildNode));
+      cur = parent;
+    }
+    if (cur !== el) return null;
+    let mapped: Node = clone;
+    for (const idx of path) {
+      mapped = mapped.childNodes[idx];
+      if (!mapped) return null;
+    }
+    return mapped instanceof HTMLElement ? mapped : null;
+  };
+
+  for (const c of changes) {
+    if (c.kind === 'style' && c.element !== el && el.contains(c.element)) {
+      const clonedDesc = findCloneNode(c.element);
+      if (clonedDesc) {
+        if (c.beforeInline) {
+          clonedDesc.style.setProperty(c.property, c.beforeInline, c.beforeInlinePriority);
+        } else {
+          clonedDesc.style.removeProperty(c.property);
+        }
+        if (!clonedDesc.getAttribute('style')?.trim()) {
+          clonedDesc.removeAttribute('style');
+        }
+      }
+    } else if (c.kind === 'remove' && c.element !== el && el.contains(c.element)) {
+      const clonedDesc = findCloneNode(c.element);
+      if (clonedDesc) {
+        if (c.beforeDisplay) {
+          clonedDesc.style.setProperty('display', c.beforeDisplay, c.beforeDisplayPriority);
+        } else {
+          clonedDesc.style.removeProperty('display');
+        }
+        if (!clonedDesc.getAttribute('style')?.trim()) {
+          clonedDesc.removeAttribute('style');
+        }
+      }
+    }
+  }
+
+  clone.querySelectorAll(`#${ROOT_HOST_ID}, #${OVERLAY_HOST_ID}`).forEach((n) => n.remove());
+  return clone.innerHTML;
+}
+
+/**
+ * Aplica uma mudança de copy (texto puro React-safe ou innerHTML) no elemento e retorna o ledger atualizado.
+ * Guarda snapshots dos TextNodes reais para desfazer sem recriar nós DOM (evita crash em páginas React).
  */
 export function applyCopyChange(
   changes: ChangeRecord[],
@@ -114,7 +196,12 @@ export function applyCopyChange(
   const recordId = `copy:${elId}`;
   const existing = changes.find((c): c is CopyChangeRecord => c.id === recordId);
 
-  const beforeHtml = existing?.beforeHtml ?? explicitBeforeHtml ?? getElementHtml(el);
+  const beforeHtml = existing?.beforeHtml ?? explicitBeforeHtml ?? getCleanOriginalHtml(el, changes);
+  const beforeTextNodes: TextNodeSnapshot[] | undefined =
+    existing?.beforeTextNodes ??
+    (!isHtml
+      ? collectSiteTextNodes(el).map((node) => ({ node, value: node.nodeValue ?? '' }))
+      : undefined);
   const before = existing?.before ?? (isHtml ? beforeHtml : getElementCopy(el));
   const effectiveIsHtml = existing?.isHtml ?? isHtml;
 
@@ -129,10 +216,16 @@ export function applyCopyChange(
 
   const revertedToOriginal = isHtml
     ? nextValue === beforeHtml
-    : nextValue === before && el.innerHTML === beforeHtml;
+    : nextValue === before;
 
   if (revertedToOriginal) {
-    setElementHtml(el, beforeHtml);
+    if (beforeTextNodes && beforeTextNodes.every((s) => s.node.isConnected)) {
+      for (const s of beforeTextNodes) {
+        s.node.nodeValue = s.value;
+      }
+    } else if (getElementHtml(el) !== beforeHtml) {
+      setElementHtml(el, beforeHtml);
+    }
     return changes.filter((c) => c.id !== recordId);
   }
 
@@ -144,6 +237,7 @@ export function applyCopyChange(
     context: extractElementContext(el),
     before,
     beforeHtml,
+    beforeTextNodes,
     after: nextValue,
     isHtml: effectiveIsHtml || isHtml,
     timestamp: Date.now(),
@@ -270,10 +364,16 @@ export function revertChange(changes: ChangeRecord[], id: string): ChangeRecord[
       }
     }
   } else if (target.kind === 'copy') {
-    // Sempre restaura o innerHTML original (devolve negrito/itálico/spans mesmo após edição em modo Text).
     const el = resolveElementForRevert(target.element, target.context.selector, target.pageUrl);
     if (el) {
-      setElementHtml(el, target.beforeHtml);
+      // Restaura TextNodes in-place quando ainda conectados (100% React-safe, sem recriar DOM).
+      if (target.beforeTextNodes && target.beforeTextNodes.every((s) => s.node.isConnected)) {
+        for (const s of target.beforeTextNodes) {
+          s.node.nodeValue = s.value;
+        }
+      } else if (getElementHtml(el) !== target.beforeHtml) {
+        setElementHtml(el, target.beforeHtml);
+      }
     }
   } else if (target.kind === 'remove') {
     const el = resolveElementForRevert(target.element, target.context.selector, target.pageUrl);

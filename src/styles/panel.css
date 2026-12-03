@@ -515,15 +515,7 @@
   height: 22px;
 }
 
-.ld-mini-tabs .ld-segmented.is-disabled {
-  opacity: 0.4;
-}
-
-.ld-segmented.is-disabled .ld-segmented-btn {
-  cursor: default;
-}
-
-.ld-segmented-btn {
+.ld-mini-tabs .ld-segmented-btn {
   font-size: var(--font-size-100);
 }
 

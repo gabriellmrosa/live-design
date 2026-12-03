@@ -69,6 +69,11 @@ export interface StyleChangeRecord {
   timestamp: number;
 }
 
+export interface TextNodeSnapshot {
+  node: Text;
+  value: string;
+}
+
 export interface CopyChangeRecord {
   id: string;
   kind: 'copy';
@@ -76,7 +81,8 @@ export interface CopyChangeRecord {
   element: HTMLElement;
   context: ElementContext;
   before: string; // Texto ou HTML para exibir no diff
-  beforeHtml: string; // Sempre guarda o innerHTML original para Undo/Reset fiel
+  beforeHtml: string; // HTML limpo original para fallback de Undo/Reset
+  beforeTextNodes?: TextNodeSnapshot[]; // Snapshots de nós reais para Undo React-safe (sem recriar nós)
   after: string;
   isHtml?: boolean;
   timestamp: number;

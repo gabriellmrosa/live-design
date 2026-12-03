@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import {
   applyCopyChange,
+  applyMultiStyleChanges,
   applyRemoveChange,
   applyStyleChange,
   applyTokenChange,
@@ -23,6 +24,8 @@ import {
   readComputedSnapshot,
   resolveHtmlElement,
   resolveSmartSelectionTarget,
+  ROOT_HOST_ID,
+  setElementHtml,
 } from '../lib/dom-utils';
 import { PageOverlay } from '../lib/page-overlay';
 import type {
@@ -158,6 +161,8 @@ export function FloatingInspector() {
     };
 
     const onDblClick = (e: MouseEvent) => {
+      // Ignora segundo duplo clique enquanto já existe edição inline ativa.
+      if (inlineEditingRef.current) return;
       if (isOwnElement(e.target)) return;
       const htmlEl = resolveHtmlElement(e.target);
       if (!htmlEl) return;
@@ -173,7 +178,7 @@ export function FloatingInspector() {
 
       selectElement(target);
 
-      // Captura o HTML original ANTES de editar — Esc cancela restaurando beforeHtml;
+      // Captura o HTML original ANTES de editar — Esc sem digitar não toca no DOM (React-safe);
       // Enter/blur registra no Change Ledger somente se houve mudança real.
       const beforeHtml = getElementHtml(target);
       let cancelled = false;
@@ -191,15 +196,16 @@ export function FloatingInspector() {
           target.setAttribute('contenteditable', prevEditable);
         }
 
+        const afterHtml = getElementHtml(target);
         if (cancelled) {
-          target.innerHTML = beforeHtml;
-        } else {
-          const afterHtml = getElementHtml(target);
+          // Só escreve no DOM se o usuário realmente alterou algo antes de cancelar (evita crash em React).
           if (afterHtml !== beforeHtml) {
-            const next = applyCopyChange(changesRef.current, target, afterHtml, true, beforeHtml);
-            changesRef.current = next;
-            setChanges(next);
+            setElementHtml(target, beforeHtml);
           }
+        } else if (afterHtml !== beforeHtml) {
+          const next = applyCopyChange(changesRef.current, target, afterHtml, true, beforeHtml);
+          changesRef.current = next;
+          setChanges(next);
         }
         setSnapshot(readComputedSnapshot(target));
         overlayRef.current?.refresh();
@@ -288,6 +294,24 @@ export function FloatingInspector() {
     if (!selectedEl || selectedEl === document.body || selectedEl === document.documentElement) {
       return;
     }
+
+    // Se o elemento removido é (ou contém) um <dialog open> onde o painel está montado,
+    // devolve o painel para o documentElement e fecha o modal antes de esconder.
+    const ownHost = document.getElementById(ROOT_HOST_ID);
+    if (ownHost && selectedEl.contains(ownHost)) {
+      document.documentElement.appendChild(ownHost);
+      try {
+        if (typeof ownHost.showPopover === 'function') ownHost.showPopover();
+      } catch {
+        // Ignora se popover não estiver disponível
+      }
+    }
+    if (selectedEl instanceof HTMLDialogElement && selectedEl.open) {
+      selectedEl.close();
+    } else {
+      selectedEl.querySelectorAll<HTMLDialogElement>('dialog[open]').forEach((d) => d.close());
+    }
+
     const next = applyRemoveChange(changesRef.current, selectedEl);
     changesRef.current = next;
     setChanges(next);
@@ -297,22 +321,30 @@ export function FloatingInspector() {
     overlayRef.current?.refresh();
   }, [selectedEl]);
 
-  // Atalho Delete / Backspace remove o elemento selecionado quando o foco não está em campo de texto.
+  // Atalho Delete / Backspace remove o elemento selecionado apenas com inspeção ativa
+  // e checando composedPath() para nunca disparar dentro de inputs ou Web Components.
   useEffect(() => {
-    if (panelMode !== 'open' || publishOpen || !selectedEl) return;
+    if (panelMode !== 'open' || publishOpen || !selectedEl || !inspecting) return;
 
     const onDeleteKey = (e: KeyboardEvent) => {
       if (e.key !== 'Delete' && e.key !== 'Backspace') return;
-      if (inlineEditingRef.current || isOwnElement(e.target)) return;
-      const target = e.target as HTMLElement | null;
-      if (
-        target &&
-        (target.tagName === 'INPUT' ||
-          target.tagName === 'TEXTAREA' ||
-          target.isContentEditable)
-      ) {
-        return;
+      if (inlineEditingRef.current) return;
+
+      const path = e.composedPath();
+      for (const node of path) {
+        if (isOwnElement(node)) return;
+        if (node instanceof HTMLElement) {
+          if (
+            node.tagName === 'INPUT' ||
+            node.tagName === 'TEXTAREA' ||
+            node.tagName === 'SELECT' ||
+            node.isContentEditable
+          ) {
+            return;
+          }
+        }
       }
+
       e.preventDefault();
       e.stopPropagation();
       handleRemoveElement();
@@ -320,13 +352,25 @@ export function FloatingInspector() {
 
     document.addEventListener('keydown', onDeleteKey, true);
     return () => document.removeEventListener('keydown', onDeleteKey, true);
-  }, [panelMode, publishOpen, selectedEl, handleRemoveElement]);
+  }, [panelMode, publishOpen, selectedEl, inspecting, handleRemoveElement]);
 
   // Handlers de edição: mutam o DOM sincronamente ANTES de reler o snapshot para a UI refletir na hora.
   const handleStyleChange = useCallback(
     (property: string, value: string) => {
       if (!selectedEl) return;
       const next = applyStyleChange(changesRef.current, selectedEl, property, value);
+      changesRef.current = next;
+      setChanges(next);
+      setSnapshot(readComputedSnapshot(selectedEl));
+      overlayRef.current?.refresh();
+    },
+    [selectedEl],
+  );
+
+  const handleMultiStyleChange = useCallback(
+    (entries: Array<{ property: string; value: string }>) => {
+      if (!selectedEl) return;
+      const next = applyMultiStyleChanges(changesRef.current, selectedEl, entries);
       changesRef.current = next;
       setChanges(next);
       setSnapshot(readComputedSnapshot(selectedEl));
@@ -504,6 +548,7 @@ export function FloatingInspector() {
               onSelectElement={selectElement}
               onRemoveElement={handleRemoveElement}
               onStyleChange={handleStyleChange}
+              onMultiStyleChange={handleMultiStyleChange}
               onCopyChange={handleCopyChange}
             />
           )}

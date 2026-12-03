@@ -39,6 +39,7 @@ export function DesignTab({
   onSelectElement,
   onRemoveElement,
   onStyleChange,
+  onMultiStyleChange,
   onCopyChange,
 }: {
   selectedEl: HTMLElement | null;
@@ -46,6 +47,7 @@ export function DesignTab({
   onSelectElement: (el: HTMLElement) => void;
   onRemoveElement: () => void;
   onStyleChange: (property: string, value: string) => void;
+  onMultiStyleChange: (entries: Array<{ property: string; value: string }>) => void;
   onCopyChange: (nextText: string, isHtml?: boolean) => void;
 }) {
   if (!selectedEl || !snapshot) {
@@ -286,12 +288,21 @@ export function DesignTab({
                   center: 'center',
                   right: 'flex-end',
                 };
-                // Em flex-col, margens auto (ex.: mx-auto) vencem align-self; zera se estiverem ativas.
-                if (selectedEl.style.marginLeft === 'auto' || selectedEl.style.marginRight === 'auto') {
-                  onStyleChange('margin-left', '0px');
-                  onStyleChange('margin-right', '0px');
+                const cs = window.getComputedStyle(selectedEl);
+                const ml = parseFloat(cs.marginLeft) || 0;
+                const mr = parseFloat(cs.marginRight) || 0;
+                const hasClassOrInlineAutoMargin =
+                  selectedEl.style.marginLeft === 'auto' ||
+                  selectedEl.style.marginRight === 'auto' ||
+                  (ml > 4 && mr > 4 && Math.abs(ml - mr) <= 4);
+
+                const entries: Array<{ property: string; value: string }> = [];
+                if (hasClassOrInlineAutoMargin) {
+                  entries.push({ property: 'margin-left', value: '0px' });
+                  entries.push({ property: 'margin-right', value: '0px' });
                 }
-                onStyleChange('align-self', map[next]);
+                entries.push({ property: 'align-self', value: map[next] });
+                onMultiStyleChange(entries);
               } else if (snapshot.parentLayout === 'grid') {
                 const map: Record<BoxAlign, string> = {
                   left: 'start',
@@ -300,15 +311,22 @@ export function DesignTab({
                 };
                 onStyleChange('justify-self', map[next]);
               } else {
+                // Lê margin-left e margin-right antes de alterar o primeiro.
                 if (next === 'center') {
-                  onStyleChange('margin-left', 'auto');
-                  onStyleChange('margin-right', 'auto');
+                  onMultiStyleChange([
+                    { property: 'margin-left', value: 'auto' },
+                    { property: 'margin-right', value: 'auto' },
+                  ]);
                 } else if (next === 'right') {
-                  onStyleChange('margin-left', 'auto');
-                  onStyleChange('margin-right', '0px');
+                  onMultiStyleChange([
+                    { property: 'margin-left', value: 'auto' },
+                    { property: 'margin-right', value: '0px' },
+                  ]);
                 } else {
-                  onStyleChange('margin-left', '0px');
-                  onStyleChange('margin-right', 'auto');
+                  onMultiStyleChange([
+                    { property: 'margin-left', value: '0px' },
+                    { property: 'margin-right', value: 'auto' },
+                  ]);
                 }
               }
             }}
