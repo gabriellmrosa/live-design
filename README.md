@@ -9,6 +9,16 @@
 </p>
 
 <p align="center">
+  <a href="https://gabriellmrosa.github.io/live-design/"><strong>Website</strong></a>
+  &nbsp;·&nbsp;
+  <a href="#quick-start">Quick Start</a>
+  &nbsp;·&nbsp;
+  <a href="PRIVACY.md">Privacy</a>
+  &nbsp;·&nbsp;
+  <a href="https://github.com/gabriellmrosa/live-design/issues">Issues</a>
+</p>
+
+<p align="center">
   <img src="https://img.shields.io/badge/Chrome-Manifest%20V3-1c1c1e?style=flat-square&logo=googlechrome&logoColor=f4f4f6" alt="Manifest V3" />
   <img src="https://img.shields.io/badge/React-19-1c1c1e?style=flat-square&logo=react&logoColor=f4f4f6" alt="React 19" />
   <img src="https://img.shields.io/badge/TypeScript-5-1c1c1e?style=flat-square&logo=typescript&logoColor=f4f4f6" alt="TypeScript" />
