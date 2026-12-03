@@ -1,4 +1,6 @@
 export type InspectorTab = 'design' | 'tokens' | 'changes';
+export type BoxAlign = 'left' | 'center' | 'right';
+export type ParentLayoutKind = 'block' | 'flex-col' | 'grid';
 
 export interface ElementContext {
   selector: string;
@@ -26,6 +28,8 @@ export interface ComputedSnapshot {
   height: string;
   boxSizing: string;
   horizontalExtras: number; // padding L/R + border L/R para compensar content-box
+  boxAlign: BoxAlign;
+  parentLayout: ParentLayoutKind;
   display: string;
   gap: string;
   borderRadius: string;

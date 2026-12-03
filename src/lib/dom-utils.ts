@@ -1,4 +1,10 @@
-import type { ComputedSnapshot, ElementContext, RootToken } from './types';
+import type {
+  BoxAlign,
+  ComputedSnapshot,
+  ElementContext,
+  ParentLayoutKind,
+  RootToken,
+} from './types';
 
 export const ROOT_HOST_ID = 'livedesign-root';
 export const OVERLAY_HOST_ID = 'livedesign-overlay';
@@ -348,10 +354,76 @@ export function extractElementContext(el: HTMLElement): ElementContext {
   };
 }
 
+/** Detecta o layout do pai e o alinhamento horizontal atual da caixa do elemento. */
+export function detectBoxAlign(
+  el: HTMLElement,
+  cs: CSSStyleDeclaration,
+  rect: DOMRect,
+): { boxAlign: BoxAlign; parentLayout: ParentLayoutKind } {
+  const parent = el.parentElement;
+  if (!parent) {
+    return { boxAlign: 'left', parentLayout: 'block' };
+  }
+
+  const parentCs = window.getComputedStyle(parent);
+  const pDisplay = parentCs.display;
+
+  if (
+    (pDisplay === 'flex' || pDisplay === 'inline-flex') &&
+    parentCs.flexDirection.startsWith('column')
+  ) {
+    const raw = cs.alignSelf === 'auto' ? parentCs.alignItems : cs.alignSelf;
+    const boxAlign: BoxAlign =
+      raw === 'center'
+        ? 'center'
+        : raw === 'flex-end' || raw === 'end' || raw === 'self-end'
+          ? 'right'
+          : 'left';
+    return { boxAlign, parentLayout: 'flex-col' };
+  }
+
+  if (pDisplay === 'grid' || pDisplay === 'inline-grid') {
+    const raw = cs.justifySelf === 'auto' ? parentCs.justifyItems : cs.justifySelf;
+    const boxAlign: BoxAlign =
+      raw === 'center'
+        ? 'center'
+        : raw === 'end' || raw === 'flex-end' || raw === 'self-end' || raw === 'right'
+          ? 'right'
+          : 'left';
+    return { boxAlign, parentLayout: 'grid' };
+  }
+
+  // Pai block (ou flex-row): checa inline margin auto ou geometria real dentro do pai (ex.: mx-auto).
+  const mlInline = el.style.marginLeft.trim();
+  const mrInline = el.style.marginRight.trim();
+  if (mlInline === 'auto' && mrInline === 'auto') {
+    return { boxAlign: 'center', parentLayout: 'block' };
+  }
+  if (mlInline === 'auto' && mrInline !== 'auto') {
+    return { boxAlign: 'right', parentLayout: 'block' };
+  }
+
+  const pRect = parent.getBoundingClientRect();
+  const pPadL = (parseFloat(parentCs.paddingLeft) || 0) + (parseFloat(parentCs.borderLeftWidth) || 0);
+  const pPadR = (parseFloat(parentCs.paddingRight) || 0) + (parseFloat(parentCs.borderRightWidth) || 0);
+  const leftGap = rect.left - (pRect.left + pPadL);
+  const rightGap = pRect.right - pPadR - rect.right;
+
+  if (leftGap > 4 && rightGap > 4 && Math.abs(leftGap - rightGap) <= 4) {
+    return { boxAlign: 'center', parentLayout: 'block' };
+  }
+  if (leftGap > 4 && rightGap <= 4) {
+    return { boxAlign: 'right', parentLayout: 'block' };
+  }
+
+  return { boxAlign: 'left', parentLayout: 'block' };
+}
+
 /** Lê snapshot de estilos computados para preencher o Inspector. */
 export function readComputedSnapshot(el: HTMLElement): ComputedSnapshot {
   const cs = window.getComputedStyle(el);
   const rect = el.getBoundingClientRect();
+  const { boxAlign, parentLayout } = detectBoxAlign(el, cs, rect);
   const horizontalExtras =
     (parseFloat(cs.paddingLeft) || 0) +
     (parseFloat(cs.paddingRight) || 0) +
@@ -372,6 +444,8 @@ export function readComputedSnapshot(el: HTMLElement): ComputedSnapshot {
     height: `${Math.round(rect.height)}px`,
     boxSizing: cs.boxSizing,
     horizontalExtras: Math.round(horizontalExtras * 100) / 100,
+    boxAlign,
+    parentLayout,
     display: cs.display,
     gap: cs.gap === 'normal' ? '0px' : cs.gap,
     borderRadius: cs.borderRadius,

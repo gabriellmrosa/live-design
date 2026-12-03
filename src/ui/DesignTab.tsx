@@ -1,6 +1,9 @@
 import React from 'react';
 import {
   AlignCenter,
+  AlignHorizontalJustifyCenter,
+  AlignHorizontalJustifyEnd,
+  AlignHorizontalJustifyStart,
   AlignLeft,
   AlignRight,
   MousePointer2,
@@ -14,7 +17,7 @@ import {
   isEditableTextElement,
   parseNumericCss,
 } from '../lib/dom-utils';
-import type { ComputedSnapshot } from '../lib/types';
+import type { BoxAlign, ComputedSnapshot } from '../lib/types';
 import { ColorField, NumberField, SegmentedTabs } from './primitives';
 
 const WEIGHT_OPTIONS = [
@@ -249,6 +252,60 @@ export function DesignTab({
               onChange={(v) => onStyleChange('border-radius', `${v}px`)}
             />
           </div>
+        </div>
+
+        <div>
+          <span className="ld-field-label">Align Box</span>
+          <SegmentedTabs<BoxAlign>
+            ariaLabel="Horizontal box alignment"
+            value={snapshot.boxAlign}
+            onChange={(next) => {
+              // Escolhe a propriedade CSS idiomática conforme o layout do container pai.
+              if (snapshot.parentLayout === 'flex-col') {
+                const map: Record<BoxAlign, string> = {
+                  left: 'flex-start',
+                  center: 'center',
+                  right: 'flex-end',
+                };
+                onStyleChange('align-self', map[next]);
+              } else if (snapshot.parentLayout === 'grid') {
+                const map: Record<BoxAlign, string> = {
+                  left: 'start',
+                  center: 'center',
+                  right: 'end',
+                };
+                onStyleChange('justify-self', map[next]);
+              } else {
+                if (next === 'center') {
+                  onStyleChange('margin-left', 'auto');
+                  onStyleChange('margin-right', 'auto');
+                } else if (next === 'right') {
+                  onStyleChange('margin-left', 'auto');
+                  onStyleChange('margin-right', '0px');
+                } else {
+                  onStyleChange('margin-left', '0px');
+                  onStyleChange('margin-right', 'auto');
+                }
+              }
+            }}
+            options={[
+              {
+                value: 'left',
+                label: <AlignHorizontalJustifyStart size={13} />,
+                title: 'Align left in parent',
+              },
+              {
+                value: 'center',
+                label: <AlignHorizontalJustifyCenter size={13} />,
+                title: 'Center in parent',
+              },
+              {
+                value: 'right',
+                label: <AlignHorizontalJustifyEnd size={13} />,
+                title: 'Align right in parent',
+              },
+            ]}
+          />
         </div>
       </section>
 
