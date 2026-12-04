@@ -101,14 +101,14 @@ export function NumberField({
   prefix,
   value,
   fallbackValue = 0,
-  unit = 'px',
+  unit = '',
   step = 1,
   min,
   placeholder = 'Auto',
   ariaLabel,
   onChange,
 }: {
-  prefix: string;
+  prefix: React.ReactNode;
   value: number | null;
   fallbackValue?: number;
   unit?: string;

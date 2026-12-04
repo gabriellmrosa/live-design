@@ -22,15 +22,15 @@ import type { BoxAlign, ComputedSnapshot } from '../lib/types';
 import { ColorField, NumberField, SegmentedTabs } from './primitives';
 
 const WEIGHT_OPTIONS = [
-  { value: '100', label: 'Thin (100)' },
-  { value: '200', label: 'Extralight (200)' },
-  { value: '300', label: 'Light (300)' },
-  { value: '400', label: 'Regular (400)' },
-  { value: '500', label: 'Medium (500)' },
-  { value: '600', label: 'Semibold (600)' },
-  { value: '700', label: 'Bold (700)' },
-  { value: '800', label: 'Extrabold (800)' },
-  { value: '900', label: 'Black (900)' },
+  { value: '100', label: 'Thin' },
+  { value: '200', label: 'Extralight' },
+  { value: '300', label: 'Light' },
+  { value: '400', label: 'Regular' },
+  { value: '500', label: 'Medium' },
+  { value: '600', label: 'Semibold' },
+  { value: '700', label: 'Bold' },
+  { value: '800', label: 'Extrabold' },
+  { value: '900', label: 'Black' },
 ];
 
 export function DesignTab({
@@ -76,6 +76,87 @@ export function DesignTab({
         : 'left'
   ) as 'left' | 'center' | 'right';
 
+  const isFlexOrGrid =
+    snapshot.display.includes('flex') || snapshot.display.includes('grid');
+
+  const alignBoxControl = (
+    <div>
+      <span className="ld-field-label">Align Box</span>
+      <SegmentedTabs<BoxAlign>
+        ariaLabel="Horizontal box alignment"
+        value={snapshot.boxAlign}
+        disabled={!snapshot.canAlignBox}
+        onChange={(next) => {
+          // Escolhe a propriedade CSS idiomática conforme o layout do container pai.
+          if (snapshot.parentLayout === 'flex-col') {
+            const map: Record<BoxAlign, string> = {
+              left: 'flex-start',
+              center: 'center',
+              right: 'flex-end',
+            };
+            const cs = window.getComputedStyle(selectedEl);
+            const ml = parseFloat(cs.marginLeft) || 0;
+            const mr = parseFloat(cs.marginRight) || 0;
+            const hasClassOrInlineAutoMargin =
+              selectedEl.style.marginLeft === 'auto' ||
+              selectedEl.style.marginRight === 'auto' ||
+              (ml > 4 && mr > 4 && Math.abs(ml - mr) <= 4);
+
+            const entries: Array<{ property: string; value: string }> = [];
+            if (hasClassOrInlineAutoMargin) {
+              entries.push({ property: 'margin-left', value: '0px' });
+              entries.push({ property: 'margin-right', value: '0px' });
+            }
+            entries.push({ property: 'align-self', value: map[next] });
+            onMultiStyleChange(entries);
+          } else if (snapshot.parentLayout === 'grid') {
+            const map: Record<BoxAlign, string> = {
+              left: 'start',
+              center: 'center',
+              right: 'end',
+            };
+            onStyleChange('justify-self', map[next]);
+          } else {
+            // Lê margin-left e margin-right antes de alterar o primeiro.
+            if (next === 'center') {
+              onMultiStyleChange([
+                { property: 'margin-left', value: 'auto' },
+                { property: 'margin-right', value: 'auto' },
+              ]);
+            } else if (next === 'right') {
+              onMultiStyleChange([
+                { property: 'margin-left', value: 'auto' },
+                { property: 'margin-right', value: '0px' },
+              ]);
+            } else {
+              onMultiStyleChange([
+                { property: 'margin-left', value: '0px' },
+                { property: 'margin-right', value: 'auto' },
+              ]);
+            }
+          }
+        }}
+        options={[
+          {
+            value: 'left',
+            label: <AlignHorizontalJustifyStart size={14} />,
+            title: 'Align left in parent',
+          },
+          {
+            value: 'center',
+            label: <AlignHorizontalJustifyCenter size={14} />,
+            title: 'Center in parent',
+          },
+          {
+            value: 'right',
+            label: <AlignHorizontalJustifyEnd size={14} />,
+            title: 'Align right in parent',
+          },
+        ]}
+      />
+    </div>
+  );
+
   return (
     <div>
       {/* Breadcrumbs + ação discreta de remover elemento */}
@@ -83,7 +164,88 @@ export function DesignTab({
         <div className="ld-breadcrumbs-trail">
           {breadcrumbs.map((node, idx) => {
             const isCurrent = node === selectedEl;
-            return (
+            const isFlexOrGrid =
+    snapshot.display.includes('flex') || snapshot.display.includes('grid');
+
+  const alignBoxControl = (
+    <div>
+      <span className="ld-field-label">Align Box</span>
+      <SegmentedTabs<BoxAlign>
+        ariaLabel="Horizontal box alignment"
+        value={snapshot.boxAlign}
+        disabled={!snapshot.canAlignBox}
+        onChange={(next) => {
+          // Escolhe a propriedade CSS idiomática conforme o layout do container pai.
+          if (snapshot.parentLayout === 'flex-col') {
+            const map: Record<BoxAlign, string> = {
+              left: 'flex-start',
+              center: 'center',
+              right: 'flex-end',
+            };
+            const cs = window.getComputedStyle(selectedEl);
+            const ml = parseFloat(cs.marginLeft) || 0;
+            const mr = parseFloat(cs.marginRight) || 0;
+            const hasClassOrInlineAutoMargin =
+              selectedEl.style.marginLeft === 'auto' ||
+              selectedEl.style.marginRight === 'auto' ||
+              (ml > 4 && mr > 4 && Math.abs(ml - mr) <= 4);
+
+            const entries: Array<{ property: string; value: string }> = [];
+            if (hasClassOrInlineAutoMargin) {
+              entries.push({ property: 'margin-left', value: '0px' });
+              entries.push({ property: 'margin-right', value: '0px' });
+            }
+            entries.push({ property: 'align-self', value: map[next] });
+            onMultiStyleChange(entries);
+          } else if (snapshot.parentLayout === 'grid') {
+            const map: Record<BoxAlign, string> = {
+              left: 'start',
+              center: 'center',
+              right: 'end',
+            };
+            onStyleChange('justify-self', map[next]);
+          } else {
+            // Lê margin-left e margin-right antes de alterar o primeiro.
+            if (next === 'center') {
+              onMultiStyleChange([
+                { property: 'margin-left', value: 'auto' },
+                { property: 'margin-right', value: 'auto' },
+              ]);
+            } else if (next === 'right') {
+              onMultiStyleChange([
+                { property: 'margin-left', value: 'auto' },
+                { property: 'margin-right', value: '0px' },
+              ]);
+            } else {
+              onMultiStyleChange([
+                { property: 'margin-left', value: '0px' },
+                { property: 'margin-right', value: 'auto' },
+              ]);
+            }
+          }
+        }}
+        options={[
+          {
+            value: 'left',
+            label: <AlignHorizontalJustifyStart size={14} />,
+            title: 'Align left in parent',
+          },
+          {
+            value: 'center',
+            label: <AlignHorizontalJustifyCenter size={14} />,
+            title: 'Center in parent',
+          },
+          {
+            value: 'right',
+            label: <AlignHorizontalJustifyEnd size={14} />,
+            title: 'Align right in parent',
+          },
+        ]}
+      />
+    </div>
+  );
+
+  return (
               <React.Fragment key={`${getShortLabel(node)}-${idx}`}>
                 {idx > 0 && <span className="ld-crumb-sep">›</span>}
                 <button
@@ -106,7 +268,7 @@ export function DesignTab({
             title="Remove element (Delete)"
             onClick={onRemoveElement}
           >
-            <Trash2 size={13} />
+            <Trash2 size={14} />
           </button>
         )}
       </div>
@@ -200,19 +362,19 @@ export function DesignTab({
               value={alignVal}
               onChange={(next) => onStyleChange('text-align', next)}
               options={[
-                { value: 'left', label: <AlignLeft size={13} />, title: 'Left' },
-                { value: 'center', label: <AlignCenter size={13} />, title: 'Center' },
-                { value: 'right', label: <AlignRight size={13} />, title: 'Right' },
+                { value: 'left', label: <AlignLeft size={14} />, title: 'Left' },
+                { value: 'center', label: <AlignCenter size={14} />, title: 'Center' },
+                { value: 'right', label: <AlignRight size={14} />, title: 'Right' },
               ]}
             />
           </div>
         </div>
       </section>
 
-      {/* Size & Layout */}
+      {/* Layout & Size */}
       <section className="ld-section">
         <div className="ld-section-head">
-          <span className="ld-section-title">Size</span>
+          <span className="ld-section-title">Layout</span>
         </div>
 
         <div className="ld-grid-2">
@@ -249,182 +411,242 @@ export function DesignTab({
           </div>
         </div>
 
-        <div className="ld-grid-2">
-          <div>
-            <span className="ld-field-label">Gap</span>
-            <NumberField
-              prefix="G"
-              ariaLabel="Gap"
-              value={parseNumericCss(snapshot.gap) ?? 0}
-              min={0}
-              onChange={(v) => onStyleChange('gap', `${v}px`)}
-            />
+        {isFlexOrGrid ? (
+          <>
+            <div className="ld-grid-2">
+              <div>
+                <span className="ld-field-label">Gap</span>
+                <NumberField
+                  prefix="G"
+                  ariaLabel="Gap"
+                  value={parseNumericCss(snapshot.gap) ?? 0}
+                  min={0}
+                  onChange={(v) => onStyleChange('gap', `${v}px`)}
+                />
+              </div>
+              <div>
+                <span className="ld-field-label">Radius</span>
+                <NumberField
+                  prefix="R"
+                  ariaLabel="Border radius"
+                  value={parseNumericCss(snapshot.borderRadius)}
+                  fallbackValue={8}
+                  placeholder="—"
+                  min={0}
+                  onChange={(v) => onStyleChange('border-radius', `${v}px`)}
+                />
+              </div>
+            </div>
+            {alignBoxControl}
+          </>
+        ) : (
+          <div className="ld-grid-2">
+            <div>
+              <span className="ld-field-label">Radius</span>
+              <NumberField
+                prefix="R"
+                ariaLabel="Border radius"
+                value={parseNumericCss(snapshot.borderRadius)}
+                fallbackValue={8}
+                placeholder="—"
+                min={0}
+                onChange={(v) => onStyleChange('border-radius', `${v}px`)}
+              />
+            </div>
+            {alignBoxControl}
           </div>
-          <div>
-            <span className="ld-field-label">Radius</span>
+        )}
+      </section>
+
+      {/* Spacing (Padding + Margin estilo Figma UI3) */}
+      <section className="ld-section">
+        <SpacingControl
+          label="Padding"
+          cssPrefix="padding"
+          selectedEl={selectedEl}
+          top={parseNumericCss(snapshot.paddingTop) ?? 0}
+          right={parseNumericCss(snapshot.paddingRight) ?? 0}
+          bottom={parseNumericCss(snapshot.paddingBottom) ?? 0}
+          left={parseNumericCss(snapshot.paddingLeft) ?? 0}
+          min={0}
+          onStyleChange={onStyleChange}
+          onMultiStyleChange={onMultiStyleChange}
+        />
+
+        <SpacingControl
+          label="Margin"
+          cssPrefix="margin"
+          selectedEl={selectedEl}
+          top={parseNumericCss(snapshot.marginTop) ?? 0}
+          right={parseNumericCss(snapshot.marginRight) ?? 0}
+          bottom={parseNumericCss(snapshot.marginBottom) ?? 0}
+          left={parseNumericCss(snapshot.marginLeft) ?? 0}
+          onStyleChange={onStyleChange}
+          onMultiStyleChange={onMultiStyleChange}
+        />
+      </section>
+    </div>
+  );
+}
+
+/** Ícones compactos de espaçamento inspirados no Figma UI3 (Horizontal, Vertical e Lados individuais). */
+function IconSpacingX() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden="true">
+      <rect x="1.5" y="1.5" width="11" height="11" rx="2" stroke="currentColor" strokeWidth="1.2" />
+      <line x1="5" y1="4.25" x2="5" y2="9.75" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
+      <line x1="9" y1="4.25" x2="9" y2="9.75" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+function IconSpacingY() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden="true">
+      <rect x="1.5" y="1.5" width="11" height="11" rx="2" stroke="currentColor" strokeWidth="1.2" />
+      <line x1="4.25" y1="5" x2="9.75" y2="5" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
+      <line x1="4.25" y1="9" x2="9.75" y2="9" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+function IconIndividualSides() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden="true">
+      <rect x="4" y="4" width="6" height="6" rx="1" stroke="currentColor" strokeWidth="1.2" />
+      <line x1="5" y1="1.75" x2="9" y2="1.75" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
+      <line x1="5" y1="12.25" x2="9" y2="12.25" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
+      <line x1="1.75" y1="5" x2="1.75" y2="9" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
+      <line x1="12.25" y1="5" x2="12.25" y2="9" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+/**
+ * Controle de Padding / Margin estilo Figma UI3:
+ * - Padrão: 1 linha com Horizontal (L+R) + Vertical (T+B) + botão de expandir lados individuais
+ * - Mostra placeholder "Mixed" quando os lados opostos diferem
+ * - Expandido: grade 2×2 (T, R, B, L) mantendo o botão de toggle alinhado sem pulo de layout
+ */
+function SpacingControl({
+  label,
+  cssPrefix,
+  selectedEl,
+  top,
+  right,
+  bottom,
+  left,
+  min,
+  onStyleChange,
+  onMultiStyleChange,
+}: {
+  label: 'Padding' | 'Margin';
+  cssPrefix: 'padding' | 'margin';
+  selectedEl: HTMLElement;
+  top: number;
+  right: number;
+  bottom: number;
+  left: number;
+  min?: number;
+  onStyleChange: (property: string, value: string) => void;
+  onMultiStyleChange: (entries: Array<{ property: string; value: string }>) => void;
+}) {
+  const [expanded, setExpanded] = React.useState(false);
+
+  // Volta para a visão compacta ao trocar de elemento.
+  React.useEffect(() => {
+    setExpanded(false);
+  }, [selectedEl]);
+
+  const horizVal = left === right ? left : null;
+  const vertVal = top === bottom ? top : null;
+
+  const toggleBtn = (
+    <button
+      type="button"
+      className={`ld-icon-btn ld-spacing-toggle${expanded ? ' is-active' : ''}`}
+      aria-pressed={expanded}
+      aria-label={`Individual ${label.toLowerCase()} sides`}
+      title={expanded ? 'Collapse to Horizontal / Vertical' : 'Individual sides'}
+      onClick={() => setExpanded((v) => !v)}
+    >
+      <IconIndividualSides />
+    </button>
+  );
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
+      <div className="ld-section-head">
+        <span className="ld-section-title">{label}</span>
+      </div>
+
+      {!expanded ? (
+        <div className="ld-spacing-row">
+          <NumberField
+            prefix={<IconSpacingX />}
+            ariaLabel={`${label} horizontal`}
+            value={horizVal}
+            fallbackValue={left}
+            placeholder="Mixed"
+            min={min}
+            onChange={(v) =>
+              onMultiStyleChange([
+                { property: `${cssPrefix}-left`, value: `${v}px` },
+                { property: `${cssPrefix}-right`, value: `${v}px` },
+              ])
+            }
+          />
+          <NumberField
+            prefix={<IconSpacingY />}
+            ariaLabel={`${label} vertical`}
+            value={vertVal}
+            fallbackValue={top}
+            placeholder="Mixed"
+            min={min}
+            onChange={(v) =>
+              onMultiStyleChange([
+                { property: `${cssPrefix}-top`, value: `${v}px` },
+                { property: `${cssPrefix}-bottom`, value: `${v}px` },
+              ])
+            }
+          />
+          {toggleBtn}
+        </div>
+      ) : (
+        <div className="ld-spacing-expanded">
+          <div className="ld-grid-2">
+            <NumberField
+              prefix="T"
+              ariaLabel={`${label} top`}
+              value={top}
+              min={min}
+              onChange={(v) => onStyleChange(`${cssPrefix}-top`, `${v}px`)}
+            />
             <NumberField
               prefix="R"
-              ariaLabel="Border radius"
-              value={parseNumericCss(snapshot.borderRadius)}
-              fallbackValue={8}
-              placeholder="—"
-              min={0}
-              onChange={(v) => onStyleChange('border-radius', `${v}px`)}
+              ariaLabel={`${label} right`}
+              value={right}
+              min={min}
+              onChange={(v) => onStyleChange(`${cssPrefix}-right`, `${v}px`)}
+            />
+            <NumberField
+              prefix="B"
+              ariaLabel={`${label} bottom`}
+              value={bottom}
+              min={min}
+              onChange={(v) => onStyleChange(`${cssPrefix}-bottom`, `${v}px`)}
+            />
+            <NumberField
+              prefix="L"
+              ariaLabel={`${label} left`}
+              value={left}
+              min={min}
+              onChange={(v) => onStyleChange(`${cssPrefix}-left`, `${v}px`)}
             />
           </div>
+          {toggleBtn}
         </div>
-
-        <div>
-          <span className="ld-field-label">Align Box</span>
-          <SegmentedTabs<BoxAlign>
-            ariaLabel="Horizontal box alignment"
-            value={snapshot.boxAlign}
-            disabled={!snapshot.canAlignBox}
-            onChange={(next) => {
-              // Escolhe a propriedade CSS idiomática conforme o layout do container pai.
-              if (snapshot.parentLayout === 'flex-col') {
-                const map: Record<BoxAlign, string> = {
-                  left: 'flex-start',
-                  center: 'center',
-                  right: 'flex-end',
-                };
-                const cs = window.getComputedStyle(selectedEl);
-                const ml = parseFloat(cs.marginLeft) || 0;
-                const mr = parseFloat(cs.marginRight) || 0;
-                const hasClassOrInlineAutoMargin =
-                  selectedEl.style.marginLeft === 'auto' ||
-                  selectedEl.style.marginRight === 'auto' ||
-                  (ml > 4 && mr > 4 && Math.abs(ml - mr) <= 4);
-
-                const entries: Array<{ property: string; value: string }> = [];
-                if (hasClassOrInlineAutoMargin) {
-                  entries.push({ property: 'margin-left', value: '0px' });
-                  entries.push({ property: 'margin-right', value: '0px' });
-                }
-                entries.push({ property: 'align-self', value: map[next] });
-                onMultiStyleChange(entries);
-              } else if (snapshot.parentLayout === 'grid') {
-                const map: Record<BoxAlign, string> = {
-                  left: 'start',
-                  center: 'center',
-                  right: 'end',
-                };
-                onStyleChange('justify-self', map[next]);
-              } else {
-                // Lê margin-left e margin-right antes de alterar o primeiro.
-                if (next === 'center') {
-                  onMultiStyleChange([
-                    { property: 'margin-left', value: 'auto' },
-                    { property: 'margin-right', value: 'auto' },
-                  ]);
-                } else if (next === 'right') {
-                  onMultiStyleChange([
-                    { property: 'margin-left', value: 'auto' },
-                    { property: 'margin-right', value: '0px' },
-                  ]);
-                } else {
-                  onMultiStyleChange([
-                    { property: 'margin-left', value: '0px' },
-                    { property: 'margin-right', value: 'auto' },
-                  ]);
-                }
-              }
-            }}
-            options={[
-              {
-                value: 'left',
-                label: <AlignHorizontalJustifyStart size={13} />,
-                title: 'Align left in parent',
-              },
-              {
-                value: 'center',
-                label: <AlignHorizontalJustifyCenter size={13} />,
-                title: 'Center in parent',
-              },
-              {
-                value: 'right',
-                label: <AlignHorizontalJustifyEnd size={13} />,
-                title: 'Align right in parent',
-              },
-            ]}
-          />
-        </div>
-      </section>
-
-      {/* Spacing */}
-      <section className="ld-section">
-        <div className="ld-section-head">
-          <span className="ld-section-title">Padding</span>
-        </div>
-        <div className="ld-grid-4">
-          <NumberField
-            prefix="T"
-            unit=""
-            ariaLabel="Padding top"
-            value={parseNumericCss(snapshot.paddingTop) ?? 0}
-            min={0}
-            onChange={(v) => onStyleChange('padding-top', `${v}px`)}
-          />
-          <NumberField
-            prefix="R"
-            unit=""
-            ariaLabel="Padding right"
-            value={parseNumericCss(snapshot.paddingRight) ?? 0}
-            min={0}
-            onChange={(v) => onStyleChange('padding-right', `${v}px`)}
-          />
-          <NumberField
-            prefix="B"
-            unit=""
-            ariaLabel="Padding bottom"
-            value={parseNumericCss(snapshot.paddingBottom) ?? 0}
-            min={0}
-            onChange={(v) => onStyleChange('padding-bottom', `${v}px`)}
-          />
-          <NumberField
-            prefix="L"
-            unit=""
-            ariaLabel="Padding left"
-            value={parseNumericCss(snapshot.paddingLeft) ?? 0}
-            min={0}
-            onChange={(v) => onStyleChange('padding-left', `${v}px`)}
-          />
-        </div>
-
-        <div className="ld-section-head" style={{ marginTop: 4 }}>
-          <span className="ld-section-title">Margin</span>
-        </div>
-        <div className="ld-grid-4">
-          <NumberField
-            prefix="T"
-            unit=""
-            ariaLabel="Margin top"
-            value={parseNumericCss(snapshot.marginTop) ?? 0}
-            onChange={(v) => onStyleChange('margin-top', `${v}px`)}
-          />
-          <NumberField
-            prefix="R"
-            unit=""
-            ariaLabel="Margin right"
-            value={parseNumericCss(snapshot.marginRight) ?? 0}
-            onChange={(v) => onStyleChange('margin-right', `${v}px`)}
-          />
-          <NumberField
-            prefix="B"
-            unit=""
-            ariaLabel="Margin bottom"
-            value={parseNumericCss(snapshot.marginBottom) ?? 0}
-            onChange={(v) => onStyleChange('margin-bottom', `${v}px`)}
-          />
-          <NumberField
-            prefix="L"
-            unit=""
-            ariaLabel="Margin left"
-            value={parseNumericCss(snapshot.marginLeft) ?? 0}
-            onChange={(v) => onStyleChange('margin-left', `${v}px`)}
-          />
-        </div>
-      </section>
+      )}
     </div>
   );
 }

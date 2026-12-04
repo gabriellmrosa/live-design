@@ -39,16 +39,17 @@ Baseado diretamente nas definições de interface do projeto irmão **Mock Studi
   - `--surface-hover` / `--black-400` (`#303034`): hover de controles
   - `--surface-active` / `--black-500` (`#3e3e44`): item selecionado / ativo
 - **Superfícies flutuantes sólidas:** o painel flutuante e a pílula minimizada usam `--sidebar-bg` sólido, **sem transparência / glassmorphism** — o site atrás não pode vazar e prejudicar a leitura.
-- **Campos do painel:** `NumberField`, `Select`, `ColorField` e `SegmentedTabs` compartilham a altura `--field-height` (`30px` compacto no painel flutuante) e raio `--radius-sm` (`6px`).
+- **Campos do painel:** `NumberField`, `Select`, `ColorField` e `SegmentedTabs` compartilham a altura `--field-height` (`32px`) e raio `--radius-sm` (`6px`), em painel de `--panel-width` (`296px`).
+- **Padding e Margin estilo Figma UI3 (`SpacingControl`):** por padrão, 1 linha com Horizontal (`L+R`), Vertical (`T+B`, mostrando `Mixed` quando diferem) e botão de toggle para expandir os 4 lados individuais em grade 2×2. `Gap` só aparece em containers `flex`/`grid`.
 - **Toggle vs Segmented vs CTA (nunca confundir):**
   - **Liga/desliga binário** → `Switch` (trilho `--switch-track-off`, ativo discreto).
   - **Escolha exclusiva (abas / alinhamento)** → `SegmentedTabs` (trilho `--segmented-track`, item ativo com fundo `--surface-active`, **nunca** com o visual branco de CTA).
   - **CTA principal único** (ex.: `Publish` / `Copy Patch`) → botão de alto contraste (`--button-active-bg` `#f4f4f6` com texto `--button-active-fg` `#121212`), reservado exclusivamente à ação primária.
   - **Ação secundária** → `--button-bg` com borda `--button-border`.
-  - **Ação destrutiva** → `--danger-fg` (`#ff6b6b`).
+  - **Ação destrutiva** → `--danger-fg` (`#ff8080`, WCAG AA ≥ 4.5:1 sobre `--button-bg` e `--surface-hover`).
 - **Selecionado** é marcado por fundo e cor, **nunca por negrito** (evita layout shift).
 - **Gatilhos discretos** (`✕`, minimizar, reset individual) não têm fundo pesado no repouso; usam `IconButton` quiet.
-- **Contraste WCAG AA:** texto secundário (`--sidebar-muted` `#9b9ba4`) e texto de `11px` sempre ≥ 4.5:1 sobre a superfície onde aparecem.
+- **Contraste e legibilidade WCAG AA:** piso de fonte de `11px` em rótulos secundários/badges e `12px` em corpo, abas, botões e inputs (nunca `< 11px`); texto secundário e placeholders (`--sidebar-muted` `#a6a6b0`) sempre ≥ 4.5:1 sobre a superfície onde aparecem; `:focus-visible` explícito em todos os controles interativos.
 - **Seleção de texto:** `user-select: none` em todo o painel para não pintar rótulos ao arrastar o painel ou scrub de números; `user-select: text` explicitamente em `input`, `textarea` e preview de patch.
 - **Ícones:** apenas `lucide-react`.
 

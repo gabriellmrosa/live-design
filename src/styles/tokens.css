@@ -18,12 +18,14 @@
   --black-400: #303034;
   --black-500: #3e3e44;
   --black-600: #6b6b74;
-  --black-700: #9b9ba4;
-  --black-800: #d4d4da;
+  /* WCAG AA ≥ 4.5:1 sobre --sidebar-bg (#1c1c1e), --input-bg (#262629) e --surface-hover (#303034) */
+  --black-700: #a6a6b0;
+  --black-800: #d8d8df;
   --black-900: #f4f4f6;
   --black-980: #f4f4f6;
   --black-border-subtle: #2c2c30;
-  --black-danger: #ff6b6b;
+  /* WCAG AA ≥ 4.5:1 sobre --button-bg (#262629) e --surface-hover (#303034) */
+  --black-danger: #ff8080;
 
   /* Semânticos */
   --background: var(--black-000);
@@ -68,8 +70,9 @@
   --font-semibold: 600;
   --font-bold: 700;
 
-  --font-size-100: 10px;
-  --font-size-150: 11px;
+  /* Piso de legibilidade WCAG: mínimo 11px em rótulos secundários, 12px em controles e corpo */
+  --font-size-100: 11px;
+  --font-size-150: 12px;
   --font-size-200: 12px;
   --font-size-300: 13px;
 
@@ -80,8 +83,8 @@
   --space-4: 16px;
 
   /* Sizing */
-  --field-height: 30px;
-  --panel-width: 288px;
+  --field-height: 32px;
+  --panel-width: 296px;
 
   /* Raios */
   --radius-xs: 4px;

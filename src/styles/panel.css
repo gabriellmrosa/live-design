@@ -19,6 +19,12 @@
   user-select: text;
 }
 
+/* Garante contraste WCAG AA também em placeholders (evita opacidade reduzida padrão do browser) */
+.ld-root ::placeholder {
+  color: var(--sidebar-muted);
+  opacity: 1;
+}
+
 /* --- Floating Panel (sólido, sem transparência) --- */
 .ld-panel {
   position: fixed;
@@ -149,7 +155,12 @@
 .ld-segmented-btn:focus-visible,
 .ld-cta:focus-visible,
 .ld-btn:focus-visible,
-.ld-switch:focus-visible {
+.ld-switch:focus-visible,
+.ld-crumb:focus-visible,
+.ld-pill:focus-visible,
+.ld-select:focus-visible,
+.ld-textarea:focus-visible,
+.ld-text-input:focus-visible {
   outline: 1.5px solid var(--accent);
   outline-offset: 1px;
 }
@@ -210,11 +221,11 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 15px;
-  height: 15px;
+  min-width: 16px;
+  height: 16px;
   padding: 0 4px;
   border-radius: var(--radius-full);
-  background: var(--black-600);
+  background: var(--surface-active);
   color: var(--foreground);
   font-size: var(--font-size-100);
   line-height: 1;
@@ -321,7 +332,7 @@
 }
 
 .ld-crumb-sep {
-  color: var(--black-600);
+  color: var(--sidebar-muted);
   font-size: var(--font-size-100);
 }
 
@@ -346,11 +357,31 @@
 }
 
 .ld-section-title {
-  font-size: var(--font-size-100);
-  font-weight: var(--font-bold);
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: var(--sidebar-label);
+  font-size: var(--font-size-200);
+  font-weight: var(--font-semibold);
+  letter-spacing: 0;
+  color: var(--foreground);
+}
+
+/* --- SpacingControl estilo Figma UI3 (Horizontal + Vertical + toggle individual) --- */
+.ld-spacing-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr auto;
+  gap: 6px;
+  align-items: center;
+}
+
+.ld-spacing-expanded {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 6px;
+  align-items: start;
+}
+
+.ld-spacing-toggle {
+  width: var(--field-height);
+  height: var(--field-height);
+  flex-shrink: 0;
 }
 
 /* --- Grids & Rows --- */
@@ -395,11 +426,14 @@
 }
 
 .ld-num-prefix {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   font-size: var(--font-size-100);
   color: var(--sidebar-muted);
   cursor: ew-resize;
   flex-shrink: 0;
-  min-width: 12px;
+  min-width: 14px;
   text-align: center;
 }
 
@@ -508,11 +542,11 @@
 
 /* --- Copy Textarea --- */
 .ld-mini-tabs {
-  width: 104px;
+  width: 112px;
 }
 
 .ld-mini-tabs .ld-segmented {
-  height: 22px;
+  height: 24px;
 }
 
 .ld-mini-tabs .ld-segmented-btn {

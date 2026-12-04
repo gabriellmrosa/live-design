@@ -40,7 +40,7 @@ import { PublishModal } from './PublishModal';
 import { SegmentedTabs, Switch } from './primitives';
 import { TokensTab } from './TokensTab';
 
-const PANEL_WIDTH = 288;
+const PANEL_WIDTH = 296;
 const PANEL_MARGIN = 8;
 
 function clampPanelPos(pos: { x: number; y: number }): { x: number; y: number } {
@@ -66,7 +66,7 @@ export function FloatingInspector() {
   // Posição flutuante do painel (canto superior direito por padrão)
   const [pos, setPos] = useState<{ x: number; y: number }>(() =>
     clampPanelPos({
-      x: Math.max(16, window.innerWidth - 304),
+      x: Math.max(16, window.innerWidth - (PANEL_WIDTH + 16)),
       y: 16,
     }),
   );
