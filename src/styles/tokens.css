@@ -62,6 +62,14 @@
   --swatch-border: rgb(255 255 255 / 0.24);
   --icon-fg: var(--black-980);
 
+  /* Syntax highlighting (Custom CSS — WCAG AA ≥ 4.5:1 sobre --input-bg #262629) */
+  --syntax-prop: #7dd3fc;
+  --syntax-value: #d8d8df;
+  --syntax-number: #fcd34d;
+  --syntax-fn: #c4b5fd;
+  --syntax-punct: var(--sidebar-muted);
+  --syntax-comment: #9494a0;
+
   /* Tipografia */
   --font-sans: "Helvetica Neue", Helvetica, Arial, -apple-system, BlinkMacSystemFont, sans-serif;
   --font-mono: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;

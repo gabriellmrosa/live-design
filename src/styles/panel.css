@@ -399,6 +399,146 @@
   outline-offset: 2px;
 }
 
+/* --- Custom CSS Editor (syntax highlight + autocomplete) --- */
+.ld-css-editor-wrap {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ld-css-editor {
+  position: relative;
+  min-height: 84px;
+  max-height: 168px;
+  background: var(--input-bg);
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  transition: border-color 140ms ease;
+}
+
+.ld-css-editor:hover {
+  border-color: var(--input-border);
+}
+
+.ld-css-editor:focus-within {
+  border-color: var(--input-border-hover);
+  outline: 1.5px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.ld-css-highlight,
+.ld-css-textarea {
+  width: 100%;
+  min-height: 84px;
+  max-height: 168px;
+  padding: 8px 9px;
+  margin: 0;
+  border: 0;
+  font-family: var(--font-mono);
+  font-size: var(--font-size-150);
+  line-height: 1.55;
+  tab-size: 2;
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow: auto;
+}
+
+.ld-css-highlight {
+  pointer-events: none;
+  color: var(--syntax-value);
+}
+
+.ld-css-textarea {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+  background: transparent;
+  color: transparent;
+  caret-color: var(--foreground);
+  resize: none;
+  outline: none;
+  -webkit-text-fill-color: transparent;
+}
+
+.ld-css-textarea::selection {
+  background: rgba(56, 189, 248, 0.28);
+}
+
+.ld-css-placeholder {
+  color: var(--sidebar-muted);
+}
+
+.ld-css-prop {
+  color: var(--syntax-prop);
+}
+
+.ld-css-val {
+  color: var(--syntax-value);
+}
+
+.ld-css-num {
+  color: var(--syntax-number);
+}
+
+.ld-css-fn {
+  color: var(--syntax-fn);
+}
+
+.ld-css-punct {
+  color: var(--syntax-punct);
+}
+
+.ld-css-comment {
+  color: var(--syntax-comment);
+  font-style: italic;
+}
+
+/* Autocomplete dropdown (superfície sólida acima do input) */
+.ld-css-ac {
+  list-style: none;
+  background: var(--surface-subtle);
+  border: 1px solid var(--button-border);
+  border-radius: var(--radius-sm);
+  padding: 3px;
+  max-height: 152px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.ld-css-ac-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 7px;
+  border-radius: var(--radius-xs);
+  cursor: pointer;
+  font-family: var(--font-mono);
+  font-size: var(--font-size-100);
+  color: var(--foreground);
+}
+
+.ld-css-ac-item.is-active {
+  background: var(--surface-active);
+}
+
+.ld-css-ac-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ld-css-ac-kind {
+  font-family: var(--font-sans);
+  font-size: var(--font-size-100);
+  color: var(--sidebar-muted);
+  flex-shrink: 0;
+}
+
 /* --- SpacingControl estilo Figma UI3 (Horizontal + Vertical + toggle individual) --- */
 .ld-spacing-row {
   display: grid;

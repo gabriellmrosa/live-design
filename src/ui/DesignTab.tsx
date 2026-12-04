@@ -21,6 +21,7 @@ import {
   parseNumericCss,
 } from '../lib/dom-utils';
 import type { BoxAlign, ComputedSnapshot, StyleChangeRecord } from '../lib/types';
+import { CustomCssEditor } from './CustomCssEditor';
 import { ColorField, NumberField, SegmentedTabs } from './primitives';
 
 const WEIGHT_OPTIONS = [
@@ -491,7 +492,7 @@ function parseCustomCssDeclarations(raw: string): Map<string, string> {
 }
 
 function serializeCustomChanges(changes: StyleChangeRecord[]): string {
-  return changes.map((c) => `${c.property}: ${c.after};`).join('\n');
+  return changes.map((c) => `  ${c.property}: ${c.after};`).join('\n');
 }
 
 /**
@@ -568,7 +569,7 @@ function CustomCssSection({
     // Marca a assinatura esperada para evitar sobrescrever o cursor do usuário durante a digitação.
     const nextCustomList = Array.from(parsed.entries())
       .filter(([prop]) => !STANDARD_DESIGN_PROPS.has(prop))
-      .map(([prop, val]) => `${prop}: ${val};`)
+      .map(([prop, val]) => `  ${prop}: ${val};`)
       .join('\n');
     lastSerializedRef.current = nextCustomList;
   };
@@ -593,20 +594,11 @@ function CustomCssSection({
       </button>
 
       {open && (
-        <textarea
-          className="ld-textarea is-code"
-          aria-label="Custom CSS"
-          spellCheck={false}
-          placeholder={'transform: translateY(-4px);\nvertical-align: 0.1em;'}
+        <CustomCssEditor
+          ariaLabel="Custom CSS"
+          placeholder={'  transform: translateY(-4px);\n  vertical-align: 0.1em;'}
           value={draft}
-          onKeyDown={(e) => {
-            e.stopPropagation();
-            if (e.key === 'Escape') {
-              e.preventDefault();
-              e.currentTarget.blur();
-            }
-          }}
-          onChange={(e) => handleChange(e.target.value)}
+          onChange={handleChange}
         />
       )}
     </section>

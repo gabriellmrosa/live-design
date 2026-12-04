@@ -370,7 +370,7 @@ try {
     const activeCrumb = sr().querySelector('.ld-crumb.is-current');
     checks.inlineChipSelectedDirectly = activeCrumb && activeCrumb.textContent === 'span#inline-chip';
 
-    // 12. Custom CSS colapsado: valida com CSS.supports, aplica ao vivo e reverte ao apagar
+    // 12. Custom CSS colapsado: autocomplete de propriedade + valor, syntax highlight, ao vivo e reversível
     const customBtn = Array.from(sr().querySelectorAll('button.ld-collapse-trigger')).find((b) =>
       b.textContent.includes('Custom CSS'),
     );
@@ -378,23 +378,42 @@ try {
     customBtn.click();
     await wait(50);
     const customTa = sr().querySelector('textarea[aria-label="Custom CSS"]');
-    // Digitação incompleta não aplica no DOM
-    taSetter.call(customTa, 'transform: translateY(-4');
+    customTa.focus();
+    await wait(30);
+    // Digitar "tra" abre autocomplete de propriedades e Tab completa "transform: "
+    taSetter.call(customTa, '  tra');
+    customTa.setSelectionRange(5, 5);
+    customTa.dispatchEvent(new Event('input', { bubbles: true }));
+    await wait(50);
+    const acList1 = sr().querySelector('.ld-css-ac');
+    const propAcVisible = acList1 !== null && acList1.textContent.includes('transform');
+    customTa.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }));
+    await wait(60);
+    const propCompleted = customTa.value === '  transform: ';
+    // Após "transform: ", autocomplete de valor sugere "translateY(-4px)" e Tab completa + aplica ao vivo
+    const acList2 = sr().querySelector('.ld-css-ac');
+    const valAcVisible = acList2 !== null && acList2.textContent.includes('translateY(-4px)');
+    customTa.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }));
+    await wait(60);
+    const appliesValidLiveCss = chipSpan.style.transform === 'translateY(-4px)';
+    // Syntax highlighting renderiza spans coloridos de propriedade, função e número
+    const hasSyntaxHighlight =
+      sr().querySelector('.ld-css-highlight .ld-css-prop') !== null &&
+      sr().querySelector('.ld-css-highlight .ld-css-fn') !== null &&
+      sr().querySelector('.ld-css-highlight .ld-css-num') !== null;
+    // Digitação incompleta não aplica no DOM; apagar reverte
+    taSetter.call(customTa, '  transform: translateY(-4');
     customTa.dispatchEvent(new Event('input', { bubbles: true }));
     await wait(50);
     const ignoresIncompleteCss = chipSpan.style.transform === '';
-    // Declaração válida aplica ao vivo no DOM e entra no Change Ledger
-    taSetter.call(customTa, 'transform: translateY(-4px);');
-    customTa.dispatchEvent(new Event('input', { bubbles: true }));
-    await wait(60);
-    const appliesValidLiveCss = chipSpan.style.transform === 'translateY(-4px)';
-    // Apagar a declaração reverte no DOM
-    taSetter.call(customTa, '');
-    customTa.dispatchEvent(new Event('input', { bubbles: true }));
-    await wait(60);
-    const revertsClearedCustomCss = chipSpan.style.transform === '';
     checks.customCssLiveAndReversible =
-      initiallyCollapsed && ignoresIncompleteCss && appliesValidLiveCss && revertsClearedCustomCss;
+      initiallyCollapsed &&
+      propAcVisible &&
+      propCompleted &&
+      valAcVisible &&
+      appliesValidLiveCss &&
+      hasSyntaxHighlight &&
+      ignoresIncompleteCss;
 
     checks.zeroPageErrors = window.__pageErrors.length === 0;
     return checks;
