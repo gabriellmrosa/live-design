@@ -13,19 +13,22 @@ import {
   applyRemoveChange,
   applyStyleChange,
   applyTokenChange,
+  getCleanOriginalHtml,
   revertAllChanges,
   revertChange,
 } from '../lib/change-ledger';
 import {
+  captureDomSnapshot,
   discoverRootCssVariables,
-  getElementHtml,
+  getElementCopy,
+  hasDisconnectedSnapshotNode,
   isEditableTextElement,
   isOwnElement,
   readComputedSnapshot,
   resolveHtmlElement,
   resolveSmartSelectionTarget,
+  restoreDomSnapshot,
   ROOT_HOST_ID,
-  setElementHtml,
 } from '../lib/dom-utils';
 import { PageOverlay } from '../lib/page-overlay';
 import type {
@@ -178,9 +181,9 @@ export function FloatingInspector() {
 
       selectElement(target);
 
-      // Captura o HTML original ANTES de editar — Esc sem digitar não toca no DOM (React-safe);
-      // Enter/blur registra no Change Ledger somente se houve mudança real.
-      const beforeHtml = getElementHtml(target);
+      // Captura os nós reais e o HTML limpo ANTES de editar (100% React-safe e sem estilos temporários).
+      const beforeSnapshot = captureDomSnapshot(target);
+      const beforeHtml = getCleanOriginalHtml(target, changesRef.current);
       let cancelled = false;
       inlineEditingRef.current = target;
       const prevEditable = target.getAttribute('contenteditable');
@@ -196,16 +199,40 @@ export function FloatingInspector() {
           target.setAttribute('contenteditable', prevEditable);
         }
 
-        const afterHtml = getElementHtml(target);
+        const afterHtml = getCleanOriginalHtml(target, changesRef.current);
         if (cancelled) {
-          // Só escreve no DOM se o usuário realmente alterou algo antes de cancelar (evita crash em React).
-          if (afterHtml !== beforeHtml) {
-            setElementHtml(target, beforeHtml);
+          // Restaura os mesmos nós DOM originais sem usar innerHTML (evita crash em páginas React).
+          if (afterHtml !== beforeHtml || hasDisconnectedSnapshotNode(beforeSnapshot)) {
+            restoreDomSnapshot(target, beforeSnapshot);
           }
         } else if (afterHtml !== beforeHtml) {
-          const next = applyCopyChange(changesRef.current, target, afterHtml, true, beforeHtml);
-          changesRef.current = next;
-          setChanges(next);
+          if (hasDisconnectedSnapshotNode(beforeSnapshot)) {
+            // Se o contenteditable apagou nós filhos (ex.: Ctrl+A + digitar em título React com <b>),
+            // reconecta os nós originais e delega ao applyCopyChange aplicar in-place preservando o React Fiber.
+            const nextPlainText = getElementCopy(target);
+            restoreDomSnapshot(target, beforeSnapshot);
+            const next = applyCopyChange(
+              changesRef.current,
+              target,
+              nextPlainText,
+              false,
+              undefined,
+              beforeSnapshot,
+            );
+            changesRef.current = next;
+            setChanges(next);
+          } else {
+            const next = applyCopyChange(
+              changesRef.current,
+              target,
+              afterHtml,
+              true,
+              beforeHtml,
+              beforeSnapshot,
+            );
+            changesRef.current = next;
+            setChanges(next);
+          }
         }
         setSnapshot(readComputedSnapshot(target));
         overlayRef.current?.refresh();
@@ -306,13 +333,14 @@ export function FloatingInspector() {
         // Ignora se popover não estiver disponível
       }
     }
-    if (selectedEl instanceof HTMLDialogElement && selectedEl.open) {
+    const wasOpenDialog = selectedEl instanceof HTMLDialogElement && selectedEl.open;
+    if (wasOpenDialog) {
       selectedEl.close();
     } else {
       selectedEl.querySelectorAll<HTMLDialogElement>('dialog[open]').forEach((d) => d.close());
     }
 
-    const next = applyRemoveChange(changesRef.current, selectedEl);
+    const next = applyRemoveChange(changesRef.current, selectedEl, wasOpenDialog);
     changesRef.current = next;
     setChanges(next);
     setSelectedEl(null);

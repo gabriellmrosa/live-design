@@ -33,6 +33,8 @@ export interface ComputedSnapshot {
   parentLayout: ParentLayoutKind;
   display: string;
   gap: string;
+  rowGap: string;
+  columnGap: string;
   borderRadius: string;
   // Spacing
   paddingTop: string;
@@ -43,6 +45,8 @@ export interface ComputedSnapshot {
   marginRight: string;
   marginBottom: string;
   marginLeft: string;
+  marginLeftAuto: boolean;
+  marginRightAuto: boolean;
 }
 
 export interface RootToken {
@@ -69,9 +73,10 @@ export interface StyleChangeRecord {
   timestamp: number;
 }
 
-export interface TextNodeSnapshot {
-  node: Text;
-  value: string;
+export interface DomNodeSnapshot {
+  node: Node;
+  textValue?: string;
+  children?: DomNodeSnapshot[];
 }
 
 export interface CopyChangeRecord {
@@ -82,7 +87,7 @@ export interface CopyChangeRecord {
   context: ElementContext;
   before: string; // Texto ou HTML para exibir no diff
   beforeHtml: string; // HTML limpo original para fallback de Undo/Reset
-  beforeTextNodes?: TextNodeSnapshot[]; // Snapshots de nós reais para Undo React-safe (sem recriar nós)
+  beforeDomSnapshot?: DomNodeSnapshot[]; // Snapshots dos nós reais para Undo 100% React-safe
   after: string;
   isHtml?: boolean;
   timestamp: number;
@@ -108,6 +113,7 @@ export interface RemoveChangeRecord {
   context: ElementContext;
   beforeDisplay: string;
   beforeDisplayPriority: string;
+  wasOpenDialog?: boolean;
   timestamp: number;
 }
 

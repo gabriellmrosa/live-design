@@ -10,7 +10,8 @@
     "build": "npm run generate:icons && npm run build:content && npm run build:background",
     "package": "npm run typecheck && npm run build && rm -f livedesign-chrome-store.zip && cd dist && zip -r ../livedesign-chrome-store.zip . -x '*.DS_Store'",
     "dev": "npm run build && LIVEDESIGN_WATCH=1 vite build --config vite.content.config.ts --watch",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "node tests/e2e.mjs"
   },
   "dependencies": {
     "lucide-react": "^0.511.0",

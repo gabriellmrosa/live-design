@@ -1,11 +1,12 @@
 import {
-  collectSiteTextNodes,
+  captureDomSnapshot,
   extractElementContext,
   getCleanPageUrl,
   getElementCopy,
   getElementHtml,
   OVERLAY_HOST_ID,
   resolveAnyColorToRgba,
+  restoreDomSnapshot,
   ROOT_HOST_ID,
   setElementCopy,
   setElementHtml,
@@ -13,9 +14,9 @@ import {
 import type {
   ChangeRecord,
   CopyChangeRecord,
+  DomNodeSnapshot,
   RemoveChangeRecord,
   StyleChangeRecord,
-  TextNodeSnapshot,
   TokenChangeRecord,
 } from './types';
 
@@ -126,9 +127,9 @@ export function applyStyleChange(
 
 /**
  * Retorna o innerHTML limpo de um elemento, removendo o painel da extensão e desfazendo
- * estilos/remoções temporários do LiveDesign em descendentes para o `before` do patch sair fiel.
+ * estilos/remoções temporários do LiveDesign em descendentes para o patch sair fiel.
  */
-function getCleanOriginalHtml(el: HTMLElement, changes: ChangeRecord[]): string {
+export function getCleanOriginalHtml(el: HTMLElement, changes: ChangeRecord[]): string {
   const clone = el.cloneNode(true) as HTMLElement;
 
   const findCloneNode = (targetDescendant: HTMLElement): HTMLElement | null => {
@@ -182,8 +183,8 @@ function getCleanOriginalHtml(el: HTMLElement, changes: ChangeRecord[]): string 
 }
 
 /**
- * Aplica uma mudança de copy (texto puro React-safe ou innerHTML) no elemento e retorna o ledger atualizado.
- * Guarda snapshots dos TextNodes reais para desfazer sem recriar nós DOM (evita crash em páginas React).
+ * Aplica uma mudança de copy (texto puro ou HTML com patch cirúrgico) no elemento e retorna o ledger atualizado.
+ * Guarda snapshots dos nós DOM reais para desfazer sem recriar nós (100% React-safe).
  */
 export function applyCopyChange(
   changes: ChangeRecord[],
@@ -191,21 +192,19 @@ export function applyCopyChange(
   nextValue: string,
   isHtml = false,
   explicitBeforeHtml?: string,
+  explicitBeforeSnapshot?: DomNodeSnapshot[],
 ): ChangeRecord[] {
   const elId = getElementSessionId(el);
   const recordId = `copy:${elId}`;
   const existing = changes.find((c): c is CopyChangeRecord => c.id === recordId);
 
   const beforeHtml = existing?.beforeHtml ?? explicitBeforeHtml ?? getCleanOriginalHtml(el, changes);
-  const beforeTextNodes: TextNodeSnapshot[] | undefined =
-    existing?.beforeTextNodes ??
-    (!isHtml
-      ? collectSiteTextNodes(el).map((node) => ({ node, value: node.nodeValue ?? '' }))
-      : undefined);
+  const beforeDomSnapshot: DomNodeSnapshot[] =
+    existing?.beforeDomSnapshot ?? explicitBeforeSnapshot ?? captureDomSnapshot(el);
   const before = existing?.before ?? (isHtml ? beforeHtml : getElementCopy(el));
   const effectiveIsHtml = existing?.isHtml ?? isHtml;
 
-  // Quando veio de edição inline (explicitBeforeHtml), o DOM já possui o novo HTML.
+  // Quando veio de edição inline (explicitBeforeHtml), o DOM já foi atualizado.
   if (explicitBeforeHtml === undefined) {
     if (isHtml) {
       setElementHtml(el, nextValue);
@@ -219,13 +218,7 @@ export function applyCopyChange(
     : nextValue === before;
 
   if (revertedToOriginal) {
-    if (beforeTextNodes && beforeTextNodes.every((s) => s.node.isConnected)) {
-      for (const s of beforeTextNodes) {
-        s.node.nodeValue = s.value;
-      }
-    } else if (getElementHtml(el) !== beforeHtml) {
-      setElementHtml(el, beforeHtml);
-    }
+    restoreDomSnapshot(el, beforeDomSnapshot);
     return changes.filter((c) => c.id !== recordId);
   }
 
@@ -237,7 +230,7 @@ export function applyCopyChange(
     context: extractElementContext(el),
     before,
     beforeHtml,
-    beforeTextNodes,
+    beforeDomSnapshot,
     after: nextValue,
     isHtml: effectiveIsHtml || isHtml,
     timestamp: Date.now(),
@@ -301,6 +294,7 @@ export function applyTokenChange(
 export function applyRemoveChange(
   changes: ChangeRecord[],
   el: HTMLElement,
+  wasOpenDialog = false,
 ): ChangeRecord[] {
   if (el === document.body || el === document.documentElement) return changes;
 
@@ -325,6 +319,7 @@ export function applyRemoveChange(
     context,
     beforeDisplay,
     beforeDisplayPriority,
+    wasOpenDialog: existing?.wasOpenDialog ?? wasOpenDialog,
     timestamp: Date.now(),
   };
 
@@ -366,11 +361,9 @@ export function revertChange(changes: ChangeRecord[], id: string): ChangeRecord[
   } else if (target.kind === 'copy') {
     const el = resolveElementForRevert(target.element, target.context.selector, target.pageUrl);
     if (el) {
-      // Restaura TextNodes in-place quando ainda conectados (100% React-safe, sem recriar DOM).
-      if (target.beforeTextNodes && target.beforeTextNodes.every((s) => s.node.isConnected)) {
-        for (const s of target.beforeTextNodes) {
-          s.node.nodeValue = s.value;
-        }
+      // Restaura as MESMAS instâncias de nós DOM originais (100% React-safe, sem innerHTML).
+      if (target.beforeDomSnapshot && target.beforeDomSnapshot.length > 0) {
+        restoreDomSnapshot(el, target.beforeDomSnapshot);
       } else if (getElementHtml(el) !== target.beforeHtml) {
         setElementHtml(el, target.beforeHtml);
       }
@@ -382,6 +375,14 @@ export function revertChange(changes: ChangeRecord[], id: string): ChangeRecord[
         el.style.setProperty('display', target.beforeDisplay, target.beforeDisplayPriority);
       } else {
         el.style.removeProperty('display');
+      }
+      // Se o elemento removido era um <dialog open>, reabre ao desfazer.
+      if (target.wasOpenDialog && el instanceof HTMLDialogElement && !el.open) {
+        try {
+          el.showModal();
+        } catch {
+          el.show();
+        }
       }
     }
   } else if (target.kind === 'token') {

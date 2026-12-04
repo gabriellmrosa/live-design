@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, Copy, GitBranch, X } from 'lucide-react';
 import { buildPublishPayload, type ExportFormat } from '../lib/patch-exporter';
 import type { ChangeRecord } from '../lib/types';

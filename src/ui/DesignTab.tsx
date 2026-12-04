@@ -164,88 +164,7 @@ export function DesignTab({
         <div className="ld-breadcrumbs-trail">
           {breadcrumbs.map((node, idx) => {
             const isCurrent = node === selectedEl;
-            const isFlexOrGrid =
-    snapshot.display.includes('flex') || snapshot.display.includes('grid');
-
-  const alignBoxControl = (
-    <div>
-      <span className="ld-field-label">Align Box</span>
-      <SegmentedTabs<BoxAlign>
-        ariaLabel="Horizontal box alignment"
-        value={snapshot.boxAlign}
-        disabled={!snapshot.canAlignBox}
-        onChange={(next) => {
-          // Escolhe a propriedade CSS idiomática conforme o layout do container pai.
-          if (snapshot.parentLayout === 'flex-col') {
-            const map: Record<BoxAlign, string> = {
-              left: 'flex-start',
-              center: 'center',
-              right: 'flex-end',
-            };
-            const cs = window.getComputedStyle(selectedEl);
-            const ml = parseFloat(cs.marginLeft) || 0;
-            const mr = parseFloat(cs.marginRight) || 0;
-            const hasClassOrInlineAutoMargin =
-              selectedEl.style.marginLeft === 'auto' ||
-              selectedEl.style.marginRight === 'auto' ||
-              (ml > 4 && mr > 4 && Math.abs(ml - mr) <= 4);
-
-            const entries: Array<{ property: string; value: string }> = [];
-            if (hasClassOrInlineAutoMargin) {
-              entries.push({ property: 'margin-left', value: '0px' });
-              entries.push({ property: 'margin-right', value: '0px' });
-            }
-            entries.push({ property: 'align-self', value: map[next] });
-            onMultiStyleChange(entries);
-          } else if (snapshot.parentLayout === 'grid') {
-            const map: Record<BoxAlign, string> = {
-              left: 'start',
-              center: 'center',
-              right: 'end',
-            };
-            onStyleChange('justify-self', map[next]);
-          } else {
-            // Lê margin-left e margin-right antes de alterar o primeiro.
-            if (next === 'center') {
-              onMultiStyleChange([
-                { property: 'margin-left', value: 'auto' },
-                { property: 'margin-right', value: 'auto' },
-              ]);
-            } else if (next === 'right') {
-              onMultiStyleChange([
-                { property: 'margin-left', value: 'auto' },
-                { property: 'margin-right', value: '0px' },
-              ]);
-            } else {
-              onMultiStyleChange([
-                { property: 'margin-left', value: '0px' },
-                { property: 'margin-right', value: 'auto' },
-              ]);
-            }
-          }
-        }}
-        options={[
-          {
-            value: 'left',
-            label: <AlignHorizontalJustifyStart size={14} />,
-            title: 'Align left in parent',
-          },
-          {
-            value: 'center',
-            label: <AlignHorizontalJustifyCenter size={14} />,
-            title: 'Center in parent',
-          },
-          {
-            value: 'right',
-            label: <AlignHorizontalJustifyEnd size={14} />,
-            title: 'Align right in parent',
-          },
-        ]}
-      />
-    </div>
-  );
-
-  return (
+            return (
               <React.Fragment key={`${getShortLabel(node)}-${idx}`}>
                 {idx > 0 && <span className="ld-crumb-sep">›</span>}
                 <button
@@ -416,13 +335,28 @@ export function DesignTab({
             <div className="ld-grid-2">
               <div>
                 <span className="ld-field-label">Gap</span>
-                <NumberField
-                  prefix="G"
-                  ariaLabel="Gap"
-                  value={parseNumericCss(snapshot.gap) ?? 0}
-                  min={0}
-                  onChange={(v) => onStyleChange('gap', `${v}px`)}
-                />
+                {(() => {
+                  const rowG = parseNumericCss(snapshot.rowGap) ?? 0;
+                  const colG = parseNumericCss(snapshot.columnGap) ?? 0;
+                  const uniformGap = rowG === colG ? rowG : null;
+                  return (
+                    <NumberField
+                      prefix="G"
+                      ariaLabel="Gap"
+                      value={uniformGap}
+                      fallbackValue={rowG}
+                      placeholder="Mixed"
+                      min={0}
+                      onChange={(v) => onStyleChange('gap', `${v}px`)}
+                      onDelta={(delta) =>
+                        onMultiStyleChange([
+                          { property: 'row-gap', value: `${Math.max(0, Math.round((rowG + delta) * 100) / 100)}px` },
+                          { property: 'column-gap', value: `${Math.max(0, Math.round((colG + delta) * 100) / 100)}px` },
+                        ])
+                      }
+                    />
+                  );
+                })()}
               </div>
               <div>
                 <span className="ld-field-label">Radius</span>
@@ -481,6 +415,8 @@ export function DesignTab({
           right={parseNumericCss(snapshot.marginRight) ?? 0}
           bottom={parseNumericCss(snapshot.marginBottom) ?? 0}
           left={parseNumericCss(snapshot.marginLeft) ?? 0}
+          leftAuto={snapshot.marginLeftAuto}
+          rightAuto={snapshot.marginRightAuto}
           onStyleChange={onStyleChange}
           onMultiStyleChange={onMultiStyleChange}
         />
@@ -536,6 +472,8 @@ function SpacingControl({
   right,
   bottom,
   left,
+  leftAuto = false,
+  rightAuto = false,
   min,
   onStyleChange,
   onMultiStyleChange,
@@ -547,18 +485,31 @@ function SpacingControl({
   right: number;
   bottom: number;
   left: number;
+  leftAuto?: boolean;
+  rightAuto?: boolean;
   min?: number;
   onStyleChange: (property: string, value: string) => void;
   onMultiStyleChange: (entries: Array<{ property: string; value: string }>) => void;
 }) {
   const [expanded, setExpanded] = React.useState(false);
+  // Mantém valores frescos em ref para o scrub em modo "Mixed" somar delta sem drift de closure.
+  const sidesRef = React.useRef({ top, right, bottom, left });
+  sidesRef.current = { top, right, bottom, left };
 
   // Volta para a visão compacta ao trocar de elemento.
   React.useEffect(() => {
     setExpanded(false);
   }, [selectedEl]);
 
-  const horizVal = left === right ? left : null;
+  const clampSide = (v: number) => {
+    const clamped = min !== undefined ? Math.max(min, v) : v;
+    return Math.round(clamped * 100) / 100;
+  };
+
+  const bothHorizAuto = leftAuto && rightAuto;
+  const anyHorizAuto = leftAuto || rightAuto;
+  const horizVal = !anyHorizAuto && left === right ? left : null;
+  const horizPlaceholder = bothHorizAuto ? 'Auto' : 'Mixed';
   const vertVal = top === bottom ? top : null;
 
   const toggleBtn = (
@@ -586,14 +537,27 @@ function SpacingControl({
             prefix={<IconSpacingX />}
             ariaLabel={`${label} horizontal`}
             value={horizVal}
-            fallbackValue={left}
-            placeholder="Mixed"
+            fallbackValue={anyHorizAuto ? 0 : left}
+            placeholder={horizPlaceholder}
             min={min}
             onChange={(v) =>
               onMultiStyleChange([
                 { property: `${cssPrefix}-left`, value: `${v}px` },
                 { property: `${cssPrefix}-right`, value: `${v}px` },
               ])
+            }
+            onDelta={
+              !anyHorizAuto
+                ? (delta) => {
+                    const nextL = clampSide(sidesRef.current.left + delta);
+                    const nextR = clampSide(sidesRef.current.right + delta);
+                    sidesRef.current = { ...sidesRef.current, left: nextL, right: nextR };
+                    onMultiStyleChange([
+                      { property: `${cssPrefix}-left`, value: `${nextL}px` },
+                      { property: `${cssPrefix}-right`, value: `${nextR}px` },
+                    ]);
+                  }
+                : undefined
             }
           />
           <NumberField
@@ -609,6 +573,15 @@ function SpacingControl({
                 { property: `${cssPrefix}-bottom`, value: `${v}px` },
               ])
             }
+            onDelta={(delta) => {
+              const nextT = clampSide(sidesRef.current.top + delta);
+              const nextB = clampSide(sidesRef.current.bottom + delta);
+              sidesRef.current = { ...sidesRef.current, top: nextT, bottom: nextB };
+              onMultiStyleChange([
+                { property: `${cssPrefix}-top`, value: `${nextT}px` },
+                { property: `${cssPrefix}-bottom`, value: `${nextB}px` },
+              ]);
+            }}
           />
           {toggleBtn}
         </div>
@@ -625,7 +598,9 @@ function SpacingControl({
             <NumberField
               prefix="R"
               ariaLabel={`${label} right`}
-              value={right}
+              value={rightAuto ? null : right}
+              fallbackValue={0}
+              placeholder="Auto"
               min={min}
               onChange={(v) => onStyleChange(`${cssPrefix}-right`, `${v}px`)}
             />
@@ -639,7 +614,9 @@ function SpacingControl({
             <NumberField
               prefix="L"
               ariaLabel={`${label} left`}
-              value={left}
+              value={leftAuto ? null : left}
+              fallbackValue={0}
+              placeholder="Auto"
               min={min}
               onChange={(v) => onStyleChange(`${cssPrefix}-left`, `${v}px`)}
             />
@@ -723,8 +700,13 @@ function CopySection({
         spellCheck={mode === 'text'}
         value={draft}
         onKeyDown={(e) => {
-          // Evita que atalhos do site (Space, /, j, k) sequestrem a digitação.
+          // Evita que atalhos do site (Space, /, j, k) sequestrem a digitação
+          // e impede que Esc feche um <dialog> aberto na página.
           e.stopPropagation();
+          if (e.key === 'Escape') {
+            e.preventDefault();
+            e.currentTarget.blur();
+          }
         }}
         onChange={(e) => {
           const next = e.target.value;

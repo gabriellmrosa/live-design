@@ -11,6 +11,7 @@ Stack: **Manifest V3**, **Vite + React 19 + TypeScript**, **Shadow DOM** (isolam
 ```bash
 npm run dev          # build em watch mode para testar no Chrome
 npm run build        # build de produção em dist/
+npm test             # suite E2E em Chrome headless (inclui React 19 real)
 npx tsc --noEmit     # checagem de tipos
 ```
 
@@ -51,7 +52,7 @@ Baseado diretamente nas definições de interface do projeto irmão **Mock Studi
 - **Gatilhos discretos** (`✕`, minimizar, reset individual) não têm fundo pesado no repouso; usam `IconButton` quiet.
 - **Contraste e legibilidade WCAG AA:** piso de fonte de `11px` em rótulos secundários/badges e `12px` em corpo, abas, botões e inputs (nunca `< 11px`); texto secundário e placeholders (`--sidebar-muted` `#a6a6b0`) sempre ≥ 4.5:1 sobre a superfície onde aparecem; `:focus-visible` explícito em todos os controles interativos.
 - **Seleção de texto:** `user-select: none` em todo o painel para não pintar rótulos ao arrastar o painel ou scrub de números; `user-select: text` explicitamente em `input`, `textarea` e preview de patch.
-- **Ícones:** apenas `lucide-react`.
+- **Ícones:** `lucide-react` (única exceção: os 3 micro-SVGs geométricos de 14×14 do `SpacingControl` em `DesignTab.tsx` que reproduzem os glifos Horizontal/Vertical/Lados Individuais do Figma UI3).
 
 ## Arquitetura da Extensão (Manifest V3)
 

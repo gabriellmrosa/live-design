@@ -58,16 +58,16 @@ export class PageOverlay {
       .handle.br { bottom: -3px; right: -3px; }
       .badge {
         position: absolute;
-        top: -22px;
+        top: -24px;
         left: -1px;
-        height: 18px;
+        height: 20px;
         padding: 0 6px;
         display: inline-flex;
         align-items: center;
         gap: 4px;
         border-radius: 4px;
         font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
-        font-size: 10px;
+        font-size: 11px;
         font-weight: 500;
         line-height: 1;
         white-space: nowrap;

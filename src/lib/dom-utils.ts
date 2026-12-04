@@ -1,6 +1,7 @@
 import type {
   BoxAlign,
   ComputedSnapshot,
+  DomNodeSnapshot,
   ElementContext,
   ParentLayoutKind,
   RootToken,
@@ -347,44 +348,219 @@ export function getElementHtml(el: HTMLElement): string {
   return clone.innerHTML;
 }
 
-/** Atualiza o innerHTML preservando #livedesign-root se ele estiver montado dentro de um <dialog>. */
-export function setElementHtml(el: HTMLElement, nextHtml: string): void {
-  const ownHost = el.querySelector<HTMLElement>(`#${ROOT_HOST_ID}`);
-  if (!ownHost) {
-    el.innerHTML = nextHtml;
-    return;
-  }
-  // Remove apenas os nós do site, mantendo o host da extensão montado e focado.
-  for (const child of Array.from(el.childNodes)) {
-    if (!isOwnElement(child)) {
-      child.remove();
+/** Captura referências diretas aos nós filhos do site e seus textos para restauração 100% React-safe. */
+export function captureDomSnapshot(root: Node): DomNodeSnapshot[] {
+  const result: DomNodeSnapshot[] = [];
+  for (const child of Array.from(root.childNodes)) {
+    if (isOwnElement(child)) continue;
+    if (child.nodeType === Node.TEXT_NODE) {
+      result.push({ node: child, textValue: child.nodeValue ?? '' });
+    } else if (child.nodeType === Node.ELEMENT_NODE) {
+      result.push({ node: child, children: captureDomSnapshot(child) });
+    } else {
+      result.push({ node: child });
     }
   }
-  const tpl = document.createElement('template');
-  tpl.innerHTML = nextHtml;
-  el.insertBefore(tpl.content, ownHost);
+  return result;
+}
+
+/** Verifica se algum nó capturado no snapshot foi removido/desconectado do DOM (ex.: via contenteditable). */
+export function hasDisconnectedSnapshotNode(snapshot: DomNodeSnapshot[]): boolean {
+  for (const entry of snapshot) {
+    if (!entry.node.isConnected) return true;
+    if (entry.children && hasDisconnectedSnapshotNode(entry.children)) return true;
+  }
+  return false;
 }
 
 /**
- * Atualiza o texto in-place nos TextNodes existentes sem destruir elementos filhos.
- * Preserva as referências de nós do React Fiber (evita crash NotFoundError em páginas React).
+ * Restaura a subárvore exata com as MESMAS instâncias de nós DOM originais (nunca chama innerHTML).
+ * Preserva #livedesign-root se estiver montado dentro de um <dialog>.
+ */
+export function restoreDomSnapshot(container: Node, snapshot: DomNodeSnapshot[]): void {
+  const ownHost =
+    container instanceof HTMLElement
+      ? Array.from(container.children).find((c) => isOwnElement(c)) ?? null
+      : null;
+
+  const expectedSet = new Set(snapshot.map((s) => s.node));
+  // Remove nós extras adicionados após o snapshot (mantendo o host da extensão).
+  for (const child of Array.from(container.childNodes)) {
+    if (isOwnElement(child)) continue;
+    if (!expectedSet.has(child)) {
+      child.remove();
+    }
+  }
+
+  // Reanexa e reordena os nós originais exatamente na ordem capturada.
+  let anchor: Node | null = ownHost;
+  for (let i = snapshot.length - 1; i >= 0; i--) {
+    const entry = snapshot[i];
+    if (entry.node.nodeType === Node.TEXT_NODE && entry.textValue !== undefined) {
+      if (entry.node.nodeValue !== entry.textValue) {
+        entry.node.nodeValue = entry.textValue;
+      }
+    } else if (entry.children) {
+      restoreDomSnapshot(entry.node, entry.children);
+    }
+    if (entry.node.parentNode !== container || entry.node.nextSibling !== anchor) {
+      container.insertBefore(entry.node, anchor);
+    }
+    anchor = entry.node;
+  }
+}
+
+/** Sincroniza atributos de um Elemento existente com um nó parseado, sem recriar o nó. */
+function syncElementAttributes(target: Element, source: Element): void {
+  for (const attr of Array.from(target.attributes)) {
+    if (!source.hasAttribute(attr.name)) {
+      target.removeAttribute(attr.name);
+    }
+  }
+  for (const attr of Array.from(source.attributes)) {
+    if (target.getAttribute(attr.name) !== attr.value) {
+      target.setAttribute(attr.name, attr.value);
+    }
+  }
+}
+
+/** Aplica diff cirúrgico nos filhos de `container` para espelhar `source` preservando instâncias existentes. */
+function patchChildrenPreservingNodes(container: Node, source: Node): void {
+  const ownHost =
+    container instanceof HTMLElement
+      ? Array.from(container.children).find((c) => isOwnElement(c)) ?? null
+      : null;
+
+  const existing = Array.from(container.childNodes).filter((n) => !isOwnElement(n));
+  const incoming = Array.from(source.childNodes);
+  const sharedLen = Math.min(existing.length, incoming.length);
+
+  for (let i = 0; i < sharedLen; i++) {
+    const cur = existing[i];
+    const next = incoming[i];
+
+    if (cur.nodeType === Node.TEXT_NODE && next.nodeType === Node.TEXT_NODE) {
+      if (cur.nodeValue !== next.nodeValue) {
+        cur.nodeValue = next.nodeValue;
+      }
+    } else if (
+      cur.nodeType === Node.ELEMENT_NODE &&
+      next.nodeType === Node.ELEMENT_NODE &&
+      (cur as Element).tagName === (next as Element).tagName
+    ) {
+      syncElementAttributes(cur as Element, next as Element);
+      patchChildrenPreservingNodes(cur, next);
+    } else {
+      container.replaceChild(next.cloneNode(true), cur);
+    }
+  }
+
+  for (let i = existing.length - 1; i >= sharedLen; i--) {
+    existing[i].remove();
+  }
+
+  for (let i = sharedLen; i < incoming.length; i++) {
+    const cloned = incoming[i].cloneNode(true);
+    if (ownHost) {
+      container.insertBefore(cloned, ownHost);
+    } else {
+      container.appendChild(cloned);
+    }
+  }
+}
+
+/**
+ * Atualiza o innerHTML preservando as instâncias de nós existentes sempre que a estrutura bate
+ * (evita quebrar React Fiber) e preservando #livedesign-root dentro de <dialog>.
+ */
+export function setElementHtml(el: HTMLElement, nextHtml: string): void {
+  const tpl = document.createElement('template');
+  tpl.innerHTML = nextHtml;
+  patchChildrenPreservingNodes(el, tpl.content);
+}
+
+/**
+ * Atualiza o texto in-place nos TextNodes existentes usando diff de prefixo/sufixo comum.
+ * Altera apenas o(s) TextNode(s) onde a edição realmente ocorreu (não arrasta o parágrafo para dentro
+ * de <strong>/<b>) e preserva 100% das referências de nós do React Fiber.
  */
 export function setElementCopy(el: HTMLElement, nextText: string): void {
   const textNodes = collectSiteTextNodes(el);
-  if (textNodes.length > 0) {
-    textNodes[0].nodeValue = nextText;
-    for (let i = 1; i < textNodes.length; i++) {
-      textNodes[i].nodeValue = '';
+  if (textNodes.length === 0) {
+    // Se não havia nenhum TextNode (elemento vazio), cria um antes de #livedesign-root se existir.
+    const ownHost = el.querySelector<HTMLElement>(`#${ROOT_HOST_ID}`);
+    const textNode = document.createTextNode(nextText);
+    if (ownHost) {
+      el.insertBefore(textNode, ownHost);
+    } else {
+      el.appendChild(textNode);
     }
     return;
   }
-  // Se não havia nenhum TextNode (elemento vazio), cria um antes de #livedesign-root se existir.
-  const ownHost = el.querySelector<HTMLElement>(`#${ROOT_HOST_ID}`);
-  const textNode = document.createTextNode(nextText);
-  if (ownHost) {
-    el.insertBefore(textNode, ownHost);
-  } else {
-    el.appendChild(textNode);
+
+  const oldParts = textNodes.map((n) => n.nodeValue ?? '');
+  const oldFull = oldParts.join('');
+  if (oldFull === nextText) return;
+
+  // Encontra o maior prefixo comum e o maior sufixo comum sem sobreposição.
+  let prefixLen = 0;
+  const minLen = Math.min(oldFull.length, nextText.length);
+  while (prefixLen < minLen && oldFull[prefixLen] === nextText[prefixLen]) {
+    prefixLen++;
+  }
+
+  let suffixLen = 0;
+  while (
+    suffixLen < minLen - prefixLen &&
+    oldFull[oldFull.length - 1 - suffixLen] === nextText[nextText.length - 1 - suffixLen]
+  ) {
+    suffixLen++;
+  }
+
+  const oldStart = prefixLen;
+  const oldEnd = oldFull.length - suffixLen;
+  const inserted = nextText.slice(prefixLen, nextText.length - suffixLen);
+
+  // Caso 1: inserção pura (nenhum caractere removido).
+  if (oldStart === oldEnd) {
+    let offset = 0;
+    let targetIdx = textNodes.length - 1;
+    let localPos = oldParts[targetIdx].length;
+    for (let i = 0; i < textNodes.length; i++) {
+      const len = oldParts[i].length;
+      const end = offset + len;
+      // Na fronteira entre dois nós (ex.: fim de <strong> vs início do texto seguinte),
+      // prefere o nó seguinte (fora da tag inline) quando houver outro nó após.
+      if (oldStart < end || (oldStart === end && i === textNodes.length - 1)) {
+        targetIdx = i;
+        localPos = oldStart - offset;
+        break;
+      }
+      offset = end;
+    }
+    const cur = oldParts[targetIdx];
+    textNodes[targetIdx].nodeValue = cur.slice(0, localPos) + inserted + cur.slice(localPos);
+    return;
+  }
+
+  // Caso 2: substituição ou remoção no intervalo [oldStart, oldEnd).
+  let offset = 0;
+  let insertedPlaced = false;
+  for (let i = 0; i < textNodes.length; i++) {
+    const cur = oldParts[i];
+    const start = offset;
+    const end = offset + cur.length;
+    offset = end;
+
+    if (end <= oldStart || start >= oldEnd) {
+      continue;
+    }
+
+    const cutStart = Math.max(0, oldStart - start);
+    const cutEnd = Math.min(cur.length, oldEnd - start);
+    const replacement = insertedPlaced ? '' : inserted;
+    insertedPlaced = true;
+    textNodes[i].nodeValue = cur.slice(0, cutStart) + replacement + cur.slice(cutEnd);
   }
 }
 
@@ -497,6 +673,19 @@ export function readComputedSnapshot(el: HTMLElement): ComputedSnapshot {
     (parseFloat(cs.borderLeftWidth) || 0) +
     (parseFloat(cs.borderRightWidth) || 0);
 
+  const mlNum = parseFloat(cs.marginLeft) || 0;
+  const mrNum = parseFloat(cs.marginRight) || 0;
+  const looksCenteredAutoMargin =
+    canAlignBox &&
+    boxAlign === 'center' &&
+    mlNum > 4 &&
+    mrNum > 4 &&
+    Math.abs(mlNum - mrNum) <= 4 &&
+    !el.style.marginLeft &&
+    !el.style.marginRight;
+  const marginLeftAuto = el.style.marginLeft.trim() === 'auto' || looksCenteredAutoMargin;
+  const marginRightAuto = el.style.marginRight.trim() === 'auto' || looksCenteredAutoMargin;
+
   return {
     fontSize: cs.fontSize,
     fontWeight: cs.fontWeight,
@@ -516,6 +705,8 @@ export function readComputedSnapshot(el: HTMLElement): ComputedSnapshot {
     parentLayout,
     display: cs.display,
     gap: cs.gap === 'normal' ? '0px' : cs.gap,
+    rowGap: cs.rowGap === 'normal' ? '0px' : cs.rowGap,
+    columnGap: cs.columnGap === 'normal' ? '0px' : cs.columnGap,
     borderRadius: cs.borderRadius,
     paddingTop: cs.paddingTop,
     paddingRight: cs.paddingRight,
@@ -525,6 +716,8 @@ export function readComputedSnapshot(el: HTMLElement): ComputedSnapshot {
     marginRight: cs.marginRight,
     marginBottom: cs.marginBottom,
     marginLeft: cs.marginLeft,
+    marginLeftAuto,
+    marginRightAuto,
   };
 }
 

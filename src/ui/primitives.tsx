@@ -107,6 +107,7 @@ export function NumberField({
   placeholder = 'Auto',
   ariaLabel,
   onChange,
+  onDelta,
 }: {
   prefix: React.ReactNode;
   value: number | null;
@@ -117,6 +118,8 @@ export function NumberField({
   placeholder?: string;
   ariaLabel: string;
   onChange: (next: number) => void;
+  /** Quando value é null (ex.: "Mixed"), setas e scrub aplicam delta relativo em cada lado sem igualá-los. */
+  onDelta?: (delta: number) => void;
 }) {
   const [draft, setDraft] = useState(value === null ? '' : String(value));
   const dirtyRef = useRef(false);
@@ -138,13 +141,19 @@ export function NumberField({
     if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
       e.preventDefault();
       const parsedDraft = parseStrictPxInput(draft);
-      const current = parsedDraft ?? value ?? fallbackValue;
       const delta = (e.key === 'ArrowUp' ? 1 : -1) * step * (e.shiftKey ? 10 : 1);
       dirtyRef.current = false;
+      if (parsedDraft === null && value === null && onDelta) {
+        onDelta(delta);
+        return;
+      }
+      const current = parsedDraft ?? value ?? fallbackValue;
       clampAndCommit(current + delta);
     } else if (e.key === 'Enter') {
       e.currentTarget.blur();
     } else if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
       dirtyRef.current = false;
       setDraft(value === null ? '' : String(value));
       e.currentTarget.blur();
@@ -166,9 +175,11 @@ export function NumberField({
 
   const handleScrubStart = (e: React.PointerEvent<HTMLSpanElement>) => {
     e.preventDefault();
+    const isMixedDelta = value === null && Boolean(onDelta);
     const startVal = value ?? fallbackValue;
     let hasMoved = false;
     let lastEmitted = startVal;
+    let lastDelta = 0;
     scrubbingRef.current = { startX: e.clientX, startVal };
 
     const onMove = (moveEvent: PointerEvent) => {
@@ -177,7 +188,16 @@ export function NumberField({
       if (!hasMoved && Math.abs(dx) < 2) return;
       hasMoved = true;
       const factor = moveEvent.shiftKey ? 10 : 1;
-      const raw = scrubbingRef.current.startVal + Math.round(dx / 2) * step * factor;
+      const totalDelta = Math.round(dx / 2) * step * factor;
+      if (isMixedDelta && onDelta) {
+        const diff = Math.round((totalDelta - lastDelta) * 100) / 100;
+        if (diff !== 0) {
+          lastDelta = totalDelta;
+          onDelta(diff);
+        }
+        return;
+      }
+      const raw = scrubbingRef.current.startVal + totalDelta;
       const clamped = min !== undefined ? Math.max(min, raw) : raw;
       const rounded = Math.round(clamped * 100) / 100;
       if (rounded !== lastEmitted) {
@@ -281,6 +301,8 @@ export function ColorField({
         onKeyDown={(e) => {
           if (e.key === 'Enter') e.currentTarget.blur();
           else if (e.key === 'Escape') {
+            e.preventDefault();
+            e.stopPropagation();
             dirtyRef.current = false;
             setDraft(value);
             e.currentTarget.blur();

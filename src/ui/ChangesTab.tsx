@@ -1,4 +1,3 @@
-import React from 'react';
 import { GitCompare, Undo2 } from 'lucide-react';
 import type { ChangeRecord } from '../lib/types';
 
