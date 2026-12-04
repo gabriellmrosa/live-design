@@ -88,10 +88,12 @@ const TEST_HTML = `<!doctype html>
     .two-gap-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 12px; }
     .flex-col { display: flex; flex-direction: column; width: 400px; }
     .flex-child { width: 120px; margin-left: auto; margin-right: auto; }
+    .inline-chip { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; background: #6366f1; border-radius: 6px; }
   </style>
 </head>
 <body>
   <div id="react-root"></div>
+  <h1 id="hero-with-chip">Iterate <span id="inline-chip" class="inline-chip"><svg id="chip-svg" width="16" height="16" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6" /></svg></span> live</h1>
   <p id="note-p"><strong>Nota:</strong> texto normal</p>
   <div id="auto-box" class="auto-box">Auto Margin Box</div>
   <div id="two-gap-grid" class="two-gap-grid"><span>A</span><span>B</span></div>
@@ -360,6 +362,39 @@ try {
     sr().querySelector('button[aria-label="Restore removed element"]').click();
     await wait(60);
     checks.undoRemoveReopensDialog = closedOnRemove && dlg.open === true;
+
+    // 11. Clique direto no ícone/chip inline dentro do <h1> seleciona span#inline-chip (não sobe pro h1)
+    const chipSvg = document.getElementById('chip-svg');
+    const chipSpan = document.getElementById('inline-chip');
+    await clickEl(chipSvg);
+    const activeCrumb = sr().querySelector('.ld-crumb.is-current');
+    checks.inlineChipSelectedDirectly = activeCrumb && activeCrumb.textContent === 'span#inline-chip';
+
+    // 12. Custom CSS colapsado: valida com CSS.supports, aplica ao vivo e reverte ao apagar
+    const customBtn = Array.from(sr().querySelectorAll('button.ld-collapse-trigger')).find((b) =>
+      b.textContent.includes('Custom CSS'),
+    );
+    const initiallyCollapsed = customBtn && customBtn.getAttribute('aria-expanded') === 'false';
+    customBtn.click();
+    await wait(50);
+    const customTa = sr().querySelector('textarea[aria-label="Custom CSS"]');
+    // Digitação incompleta não aplica no DOM
+    taSetter.call(customTa, 'transform: translateY(-4');
+    customTa.dispatchEvent(new Event('input', { bubbles: true }));
+    await wait(50);
+    const ignoresIncompleteCss = chipSpan.style.transform === '';
+    // Declaração válida aplica ao vivo no DOM e entra no Change Ledger
+    taSetter.call(customTa, 'transform: translateY(-4px);');
+    customTa.dispatchEvent(new Event('input', { bubbles: true }));
+    await wait(60);
+    const appliesValidLiveCss = chipSpan.style.transform === 'translateY(-4px)';
+    // Apagar a declaração reverte no DOM
+    taSetter.call(customTa, '');
+    customTa.dispatchEvent(new Event('input', { bubbles: true }));
+    await wait(60);
+    const revertsClearedCustomCss = chipSpan.style.transform === '';
+    checks.customCssLiveAndReversible =
+      initiallyCollapsed && ignoresIncompleteCss && appliesValidLiveCss && revertsClearedCustomCss;
 
     checks.zeroPageErrors = window.__pageErrors.length === 0;
     return checks;

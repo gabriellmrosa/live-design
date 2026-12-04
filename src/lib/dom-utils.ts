@@ -269,9 +269,19 @@ export function hasInlineRichChildren(el: HTMLElement): boolean {
 }
 
 /**
+ * Identifica elementos inline que funcionam como objetos visuais (chips, badges, ícones com SVG/IMG)
+ * em vez de formatação textual simples (<strong>, <em>, <span> inline puro).
+ */
+function isVisualInlineObject(el: HTMLElement): boolean {
+  if (el.querySelector('svg, img, picture, video, canvas')) return true;
+  const display = window.getComputedStyle(el).display;
+  return Boolean(display && display !== 'inline');
+}
+
+/**
  * Quando o usuário clica num <span> interno de um parágrafo estilizado (ex.: Framer/Tailwind),
  * sobe para o bloco de texto pai (<p>, <h1>..<h6>) por padrão — igual seleção de grupo no Figma.
- * Com Alt/Cmd/Ctrl pressionado, mantém o deep-select no <span> exato.
+ * Objetos visuais inline (chips/ícones) são selecionados diretamente; Alt/Cmd/Ctrl força deep-select.
  */
 export function resolveSmartSelectionTarget(
   el: HTMLElement,
@@ -279,6 +289,7 @@ export function resolveSmartSelectionTarget(
 ): HTMLElement {
   if (deepSelect) return el;
   if (!INLINE_RICH_TAGS.has(el.tagName)) return el;
+  if (isVisualInlineObject(el)) return el;
 
   let cur: HTMLElement | null = el.parentElement;
   while (cur && cur !== document.body && cur !== document.documentElement) {

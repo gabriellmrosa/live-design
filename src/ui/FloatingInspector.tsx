@@ -36,6 +36,7 @@ import type {
   ComputedSnapshot,
   InspectorTab,
   RootToken,
+  StyleChangeRecord,
 } from '../lib/types';
 import { ChangesTab } from './ChangesTab';
 import { DesignTab } from './DesignTab';
@@ -431,6 +432,23 @@ export function FloatingInspector() {
     [selectedEl],
   );
 
+  const handleRevertStyleProperty = useCallback(
+    (property: string) => {
+      if (!selectedEl) return;
+      const match = changesRef.current.find(
+        (c): c is StyleChangeRecord =>
+          c.kind === 'style' && c.element === selectedEl && c.property === property,
+      );
+      if (!match) return;
+      const next = revertChange(changesRef.current, match.id);
+      changesRef.current = next;
+      setChanges(next);
+      setSnapshot(readComputedSnapshot(selectedEl));
+      overlayRef.current?.refresh();
+    },
+    [selectedEl],
+  );
+
   const handleRevert = useCallback(
     (id: string) => {
       const next = revertChange(changesRef.current, id);
@@ -573,10 +591,14 @@ export function FloatingInspector() {
             <DesignTab
               selectedEl={selectedEl}
               snapshot={snapshot}
+              elementStyleChanges={changes.filter(
+                (c): c is StyleChangeRecord => c.kind === 'style' && c.element === selectedEl,
+              )}
               onSelectElement={selectElement}
               onRemoveElement={handleRemoveElement}
               onStyleChange={handleStyleChange}
               onMultiStyleChange={handleMultiStyleChange}
+              onRevertStyleProperty={handleRevertStyleProperty}
               onCopyChange={handleCopyChange}
             />
           )}

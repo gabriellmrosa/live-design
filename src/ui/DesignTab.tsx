@@ -6,6 +6,8 @@ import {
   AlignHorizontalJustifyStart,
   AlignLeft,
   AlignRight,
+  ChevronDown,
+  ChevronRight,
   MousePointer2,
   Trash2,
 } from 'lucide-react';
@@ -18,7 +20,7 @@ import {
   isEditableTextElement,
   parseNumericCss,
 } from '../lib/dom-utils';
-import type { BoxAlign, ComputedSnapshot } from '../lib/types';
+import type { BoxAlign, ComputedSnapshot, StyleChangeRecord } from '../lib/types';
 import { ColorField, NumberField, SegmentedTabs } from './primitives';
 
 const WEIGHT_OPTIONS = [
@@ -36,18 +38,22 @@ const WEIGHT_OPTIONS = [
 export function DesignTab({
   selectedEl,
   snapshot,
+  elementStyleChanges,
   onSelectElement,
   onRemoveElement,
   onStyleChange,
   onMultiStyleChange,
+  onRevertStyleProperty,
   onCopyChange,
 }: {
   selectedEl: HTMLElement | null;
   snapshot: ComputedSnapshot | null;
+  elementStyleChanges: StyleChangeRecord[];
   onSelectElement: (el: HTMLElement) => void;
   onRemoveElement: () => void;
   onStyleChange: (property: string, value: string) => void;
   onMultiStyleChange: (entries: Array<{ property: string; value: string }>) => void;
+  onRevertStyleProperty: (property: string) => void;
   onCopyChange: (nextText: string, isHtml?: boolean) => void;
 }) {
   if (!selectedEl || !snapshot) {
@@ -421,7 +427,189 @@ export function DesignTab({
           onMultiStyleChange={onMultiStyleChange}
         />
       </section>
+
+      {/* Custom CSS (colapsado por padrão para ajustes cirúrgicos ao vivo) */}
+      <CustomCssSection
+        selectedEl={selectedEl}
+        elementStyleChanges={elementStyleChanges}
+        onMultiStyleChange={onMultiStyleChange}
+        onRevertStyleProperty={onRevertStyleProperty}
+      />
     </div>
+  );
+}
+
+const STANDARD_DESIGN_PROPS = new Set([
+  'font-size',
+  'font-weight',
+  'line-height',
+  'letter-spacing',
+  'color',
+  'text-align',
+  'width',
+  'max-width',
+  'gap',
+  'row-gap',
+  'column-gap',
+  'border-radius',
+  'align-self',
+  'justify-self',
+  'padding-top',
+  'padding-right',
+  'padding-bottom',
+  'padding-left',
+  'margin-top',
+  'margin-right',
+  'margin-bottom',
+  'margin-left',
+]);
+
+/** Faz parse de declarações `prop: value;` validando via CSS.supports antes de aplicar ao vivo. */
+function parseCustomCssDeclarations(raw: string): Map<string, string> {
+  const result = new Map<string, string>();
+  const withoutComments = raw.replace(/\/\*[\s\S]*?\*\//g, '');
+  for (const chunk of withoutComments.split(/[\n;]+/)) {
+    const colonIdx = chunk.indexOf(':');
+    if (colonIdx <= 0) continue;
+    const prop = chunk.slice(0, colonIdx).trim().toLowerCase();
+    const val = chunk
+      .slice(colonIdx + 1)
+      .trim()
+      .replace(/\s*!important\s*$/i, '');
+    if (!prop || !val) continue;
+    if (!/^(?:--[a-z0-9_-]+|[a-z][a-z0-9-]*)$/.test(prop)) continue;
+    const isValid =
+      prop.startsWith('--') ||
+      typeof CSS === 'undefined' ||
+      typeof CSS.supports !== 'function' ||
+      CSS.supports(prop, val);
+    if (isValid) {
+      result.set(prop, val);
+    }
+  }
+  return result;
+}
+
+function serializeCustomChanges(changes: StyleChangeRecord[]): string {
+  return changes.map((c) => `${c.property}: ${c.after};`).join('\n');
+}
+
+/**
+ * Seção colapsável de Custom CSS:
+ * - Fechada por padrão para não poluir o painel
+ * - Valida declarações via CSS.supports() ao vivo sem sujar o Change Ledger no meio da digitação
+ * - Reverte automaticamente no DOM e no ledger quando o usuário apaga uma linha aplicada
+ */
+function CustomCssSection({
+  selectedEl,
+  elementStyleChanges,
+  onMultiStyleChange,
+  onRevertStyleProperty,
+}: {
+  selectedEl: HTMLElement;
+  elementStyleChanges: StyleChangeRecord[];
+  onMultiStyleChange: (entries: Array<{ property: string; value: string }>) => void;
+  onRevertStyleProperty: (property: string) => void;
+}) {
+  const customChanges = React.useMemo(
+    () => elementStyleChanges.filter((c) => !STANDARD_DESIGN_PROPS.has(c.property)),
+    [elementStyleChanges],
+  );
+  const serialized = React.useMemo(
+    () => serializeCustomChanges(customChanges),
+    [customChanges],
+  );
+
+  const [open, setOpen] = React.useState(() => customChanges.length > 0);
+  const [draft, setDraft] = React.useState(serialized);
+  const appliedPropsRef = React.useRef<Set<string>>(
+    new Set(customChanges.map((c) => c.property)),
+  );
+  const lastSerializedRef = React.useRef(serialized);
+
+  // Ao trocar de elemento, abre automaticamente só se já houver Custom CSS nele.
+  React.useEffect(() => {
+    setOpen(customChanges.length > 0);
+    setDraft(serialized);
+    appliedPropsRef.current = new Set(customChanges.map((c) => c.property));
+    lastSerializedRef.current = serialized;
+  }, [selectedEl]);
+
+  // Sincroniza quando Undo/Reset altera o Change Ledger externamente.
+  React.useEffect(() => {
+    if (serialized !== lastSerializedRef.current) {
+      setDraft(serialized);
+      appliedPropsRef.current = new Set(customChanges.map((c) => c.property));
+      lastSerializedRef.current = serialized;
+    }
+  }, [serialized, customChanges]);
+
+  const handleChange = (nextText: string) => {
+    setDraft(nextText);
+    const parsed = parseCustomCssDeclarations(nextText);
+
+    // Reverte propriedades que estavam aplicadas pelo Custom CSS e foram apagadas pelo usuário.
+    for (const prevProp of Array.from(appliedPropsRef.current)) {
+      if (!parsed.has(prevProp)) {
+        appliedPropsRef.current.delete(prevProp);
+        onRevertStyleProperty(prevProp);
+      }
+    }
+
+    if (parsed.size > 0) {
+      const entries: Array<{ property: string; value: string }> = [];
+      for (const [property, value] of parsed.entries()) {
+        appliedPropsRef.current.add(property);
+        entries.push({ property, value });
+      }
+      onMultiStyleChange(entries);
+    }
+
+    // Marca a assinatura esperada para evitar sobrescrever o cursor do usuário durante a digitação.
+    const nextCustomList = Array.from(parsed.entries())
+      .filter(([prop]) => !STANDARD_DESIGN_PROPS.has(prop))
+      .map(([prop, val]) => `${prop}: ${val};`)
+      .join('\n');
+    lastSerializedRef.current = nextCustomList;
+  };
+
+  return (
+    <section className="ld-section">
+      <button
+        type="button"
+        className="ld-collapse-trigger"
+        aria-expanded={open}
+        onClick={() => setOpen((v) => !v)}
+      >
+        <span className="ld-collapse-trigger-left">
+          <span className="ld-section-title">Custom CSS</span>
+          {customChanges.length > 0 && (
+            <span className="ld-tab-badge">{customChanges.length}</span>
+          )}
+        </span>
+        <span className="ld-collapse-trigger-icon">
+          {open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+        </span>
+      </button>
+
+      {open && (
+        <textarea
+          className="ld-textarea is-code"
+          aria-label="Custom CSS"
+          spellCheck={false}
+          placeholder={'transform: translateY(-4px);\nvertical-align: 0.1em;'}
+          value={draft}
+          onKeyDown={(e) => {
+            e.stopPropagation();
+            if (e.key === 'Escape') {
+              e.preventDefault();
+              e.currentTarget.blur();
+            }
+          }}
+          onChange={(e) => handleChange(e.target.value)}
+        />
+      )}
+    </section>
   );
 }
 
